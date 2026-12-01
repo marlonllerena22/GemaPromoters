@@ -411,9 +411,22 @@ test('a receipt arriving after an already-recorded reference-free notification r
   f.db.prepare("INSERT INTO finance_notification_devices(id,client_id,member_id,session_hash,token_hash,apps_json,created_at,expires_at) VALUES (?,'recorded-client',?,'test','recorded-token',?,?,?)").run(device.id,f.owner.id,device.apps_json,device.created_at,Date.now()+3600000);
   ingestBankNotifications(f.db,device,[{id:'received-26361',package_name:'bank.test',posted_at:new Date().toISOString(),title:'Recibiste $263.61',text:'Gomez del Valle Rafael Antonio te envió 263.61.'}]);
   const event=f.db.prepare('SELECT id FROM finance_notification_events').get();applyBankNotification(f.db,f.owner,event.id,{account_id:f.account});assert.equal(f.balance(),36361);
-  const submitted=registerQuickEntry(f.db,f.norma,{...f.payload,overrides:{...f.payload.overrides,amount_cents:26361,counterparty:'Rafael Gomez',reference:'PROOF26361'}});
+  // A different customer paid the same amount; that unrelated proof must not block the match.
+  const otherEvidence=f.db.prepare("INSERT INTO finance_evidence(business_id,unit_id,name,mime,bytes,sha256,encrypted,created_by) SELECT business_id,unit_id,name,mime,bytes,'other-proof',encrypted,created_by FROM finance_evidence WHERE id=?").run(f.evidence).lastInsertRowid;
+  f.db.prepare("INSERT INTO finance_movements(business_id,account_id,kind,amount_cents,day,category,counterparty,description,evidence_id,created_by,reference) VALUES ('producalza',?,'income',26361,?,'Abono','Carla Medina','Otro cliente',?,'norma','')").run(f.account,financeDay(),otherEvidence);
+  const submitted=registerQuickEntry(f.db,f.norma,{...f.payload,overrides:{...f.payload.overrides,amount_cents:26361,counterparty:'Rafael Gomez',reference:''}});
   assert.equal(submitted.movement.status,'reconciled');assert.equal(f.balance(),36361);assert.equal(f.db.prepare('SELECT count(*) n FROM finance_bank_transactions').get().n,1);
   assert.deepEqual(repairReceiptAccounts(f.db),{assigned:0,reconciled:0});assert.equal(f.balance(),36361);
+});
+
+test('matching reference and amount cannot override two explicitly different payers',t=>{
+ const f=fixture(t);initBankNotifications(f.db);putPrivateSetting(f.db,'receipt_auto_confirm_from_notification',true);
+ const device={id:'different-payer',created_at:new Date(Date.now()-3600000).toISOString(),apps_json:JSON.stringify([{package_name:'bank.test',bank:'Pichincha',account_id:f.account,automatic:false}])};
+ f.db.prepare("INSERT INTO finance_notification_devices(id,client_id,member_id,session_hash,token_hash,apps_json,created_at,expires_at) VALUES (?,'payer-client',?,'test','payer-token',?,?,?)").run(device.id,f.owner.id,device.apps_json,device.created_at,Date.now()+3600000);
+ ingestBankNotifications(f.db,device,[{id:'payer-event',package_name:'bank.test',posted_at:new Date().toISOString(),text:'Recibiste $1243.00. Ana Perez te envió 1243.00. Referencia: 123456789'}]);
+ const notice=f.db.prepare('SELECT id FROM finance_notification_events').get();applyBankNotification(f.db,f.owner,notice.id,{account_id:f.account});
+ const before=f.balance();const submitted=registerQuickEntry(f.db,f.norma,{...f.payload,overrides:{...f.payload.overrides,counterparty:'Carla Medina',reference:'123456789'}});
+ assert.equal(submitted.movement.status,'pending');assert.equal(f.balance(),before);assert.equal(f.db.prepare('SELECT COUNT(*) n FROM finance_allocations').get().n,0);
 });
 
 test('saving the real balance confirms the unique pending deposit explaining its increase and later mail does not add it again',t=>{

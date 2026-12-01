@@ -7,7 +7,9 @@ import {matchingBankPerson} from './finance-bank-identity.js';
 import {recordedAccountBalance} from './finance-check-ledger.js';
 import {linkRecordedBankEvidence} from './finance-evidence-links.js';
 import {matchKnownBankReceipt} from './finance-declared-bank.js';
-import {receivingBank,storeReceiptRoute,receiptNamedHolder} from '../../shared/finance-store-receipts.mjs';
+import {receivingBank,storeReceiptRoute,receiptNamedHolder,receiptBlockingWarnings} from '../../shared/finance-store-receipts.mjs';
+import {bankPartyConflicts} from './finance-bank-evidence-person.js';
+import {autoConfirmNotificationReceipts} from './finance-bank-notifications.js';
 
 export function activateReceiptCredits(db){
   const key='receipt_confirmation_credits_v1';let policy=privateSetting(db,key);
@@ -60,7 +62,7 @@ export function confirmReceiptDeposit(db,user,id,body={}){
 }
 
 const bankCode = (value) =>
-  String(value || "")
+  String(receivingBank(value) || value || "")
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
@@ -120,7 +122,7 @@ export function storeReceiptDetails(db,user,analysis={},unit){
  }
  const result={amount_cents:analysis.amount_cents,day:analysis.day,customer:analysis.payer_name||'',reference:analysis.reference||'',receiving_bank:bank,account_id:account?.id||null,receiving_holder:account?.holder_key||(account?'owner':named==='ambiguous'?null:named),account_state:conflict?'conflict':match.state};
  const missing=[];if(!Number.isSafeInteger(result.amount_cents)||result.amount_cents<=0)missing.push('monto');if(!/^\d{4}-\d{2}-\d{2}$/.test(result.day||'')||result.day>financeDay())missing.push('fecha');if(!result.customer)missing.push('remitente');if(!bank)missing.push('banco receptor');if(conflict||match.state==='ambiguous')missing.push('cuenta de destino');
- if(analysis.warnings?.length)missing.push('datos poco claros del comprobante');
+ if(receiptBlockingWarnings(analysis.warnings).length)missing.push('datos poco claros del comprobante');
  return {...result,responsible:storeReceiptRoute({...result,unit_id:unit})?.name||null,auto_ready:missing.length===0,missing};
 }
 export function receiptInbox(db, user) {
@@ -213,6 +215,7 @@ export function editReceipt(db, user, id, body) {
       updated,
       row.business_id
     );
+    autoConfirmNotificationReceipts(db);
     reconcileRecordedReceipt(db,updated.id);
     return { ok: true };
   })();
@@ -240,12 +243,13 @@ function nativeReceiptBank(db,row){
 export function reconcileRecordedReceipt(db,id) {
   const row=db.prepare("SELECT * FROM finance_movements WHERE id=? AND kind='income' AND evidence_id IS NOT NULL AND hidden_at IS NULL AND status IN ('pending','reported','approved')").get(id);
   if(!row?.account_id)return false;
-  const peers=db.prepare("SELECT id FROM finance_movements WHERE kind='income' AND account_id=? AND reference=? AND amount_cents=? AND hidden_at IS NULL AND status!='rejected'").all(row.account_id,row.reference,row.amount_cents);
+  const peers=db.prepare("SELECT id,counterparty FROM finance_movements WHERE kind='income' AND account_id=? AND reference=? AND amount_cents=? AND hidden_at IS NULL AND status!='rejected' AND day BETWEEN date(?,'-1 day') AND date(?,'+1 day')").all(row.account_id,row.reference,row.amount_cents,row.day,row.day).filter(p=>row.reference||p.id===row.id||matchingBankPerson(p.counterparty,row.counterparty));
   if(peers.length!==1)return false;
   const banks=row.reference?db.prepare("SELECT * FROM finance_bank_transactions b WHERE account_id=? AND reference=? AND amount_cents=? AND day BETWEEN date(?,'-1 day') AND date(?,'+1 day') AND NOT EXISTS(SELECT 1 FROM finance_allocations a WHERE a.bank_transaction_id=b.id)").all(row.account_id,row.reference,row.amount_cents,row.day,row.day):[];
   const native=banks.length===0?nativeReceiptBank(db,row):null;
   if(native)banks.push(native);
   if(banks.length!==1)return false;
+  if(bankPartyConflicts(db,banks[0].id,row.counterparty))return false;
   reconcile(db,{role:'owner',username:'system:bank-evidence',business_ids:['producalza','marjorie','gemashow','personal'],unit_ids:[]},{movement_id:row.id,bank_transaction_id:banks[0].id,amount_cents:row.amount_cents});
   if(row.business_id==='marjorie'&&row.unit_id?.startsWith('marjorie-'))db.prepare("INSERT OR IGNORE INTO finance_store_confirmations(movement_id,actor,confirmed_at,mode) VALUES (?,'system:bank-evidence',?,'bank_verified')").run(row.id,new Date().toISOString());
   db.prepare("UPDATE finance_push_outbox SET state='skipped' WHERE request_id=? AND state='queued'").run(row.id);

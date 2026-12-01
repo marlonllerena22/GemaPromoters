@@ -345,6 +345,8 @@ export function BankNotificationsPanel() {
   const events = server?.events || [],
     pending = events.filter((e) => e.state === "review");
   const updateReader=available()&&local&&(local.reader_version||1)<2;
+  const currentDevice=server?.devices?.find(d=>d.client_id===local?.client_id);
+  const serverDisconnected=Boolean(server&&local?.paired&&(!currentDevice||currentDevice.revoked||currentDevice.session_valid===0||currentDevice.expires_at<=Date.now()));
   return (
     <section className="gf-bank-notifications gf-panel">
       {updateReader&&<div className="gf-panel"><h3>Actualiza el lector bancario</h3><p>Esta actualización reconecta el lector y recupera avisos que sigan visibles en tu celular.</p><a className="gf-button" href="/finanzas/downloads/gema-finanzas-1.1.2.apk">Instalar actualización 1.1.2</a></div>}
@@ -380,7 +382,7 @@ export function BankNotificationsPanel() {
           </div>
           <p>
             <strong>
-              {local?.enabled && local?.permission && local?.paired
+              {serverDisconnected?'Conexión desactivada. Pulsa Guardar conexión.':local?.enabled && local?.permission && local?.paired
                 ? local.listener_connected===false?'Reconectando lector de Android…':(local.reader_version||1)<2?'Actualiza el lector para comprobar su conexión':'Lectura conectada'
                 : local?.enabled && !local?.permission
                 ? "Falta permitir el acceso en Android"

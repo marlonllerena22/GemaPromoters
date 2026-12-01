@@ -196,6 +196,7 @@ function notificationReceipt(db,row,p) {
     AND (? IS NULL OR m.account_id=?) AND m.amount_cents=? AND m.day=? AND m.evidence_id IS NOT NULL
     AND m.hidden_at IS NULL AND m.status IN ('pending','reported','approved')`).all(row.account_id,row.account_id,p.amount_cents,financeDay(row.posted_at)).filter(m=>(!activation||m.id>activation.legacy_through_id)&&bankCode(m.account_bank)===bankCode(row.bank));
   const matches=candidates.filter(m=>{
+    if(matchingBankPerson(p.counterparty,p.counterparty)&&matchingBankPerson(m.counterparty,m.counterparty)&&!matchingBankPerson(p.counterparty,m.counterparty))return false;
     if(p.reference&&m.reference)return p.reference===m.reference;
     return matchingBankPerson(p.counterparty,m.counterparty);
   });
@@ -545,9 +546,9 @@ export function registerNotificationRoutes(
         });
       const devices = db
         .prepare(
-          "SELECT id,client_id,apps_json,last_seen,expires_at,revoked FROM finance_notification_devices WHERE member_id=? ORDER BY created_at DESC"
+          "SELECT id,client_id,apps_json,last_seen,expires_at,revoked,EXISTS(SELECT 1 FROM finance_sessions s WHERE s.token_hash=d.session_hash AND s.member_id=d.member_id AND s.expires_at>?) session_valid FROM finance_notification_devices d WHERE member_id=? ORDER BY created_at DESC"
         )
-        .all(req.financeUser.id)
+        .all(Date.now(),req.financeUser.id)
         .map(({ apps_json, ...d }) => ({ ...d, apps: JSON.parse(apps_json),health:JSON.parse(db.prepare('SELECT status_json FROM finance_notification_device_health WHERE device_id=?').get(d.id)?.status_json||'null') }));
       res
         .set("Cache-Control", "no-store")

@@ -1,4 +1,6 @@
 import {clockRange} from './finance-staff-clock.js';
+import {autoConfirmNotificationReceipts} from './finance-bank-notifications.js';
+import {bankReaderHealth} from './finance-automation-health.js';
 import {retailManagement} from '../../shared/finance-retail.mjs';
 import {retailEntry} from './finance-retail.js';
 import {canSeeAllBalances,isWarehouse,isLili} from '../../shared/finance-access.mjs';
@@ -256,7 +258,9 @@ export function registerStoreReceipt(db,u,b){
   audit(db,u.username,'store.receipt_routed','movement',m.id,null,{receiving_bank:bank,responsible:recipient?.name||null,automatic:b.automatic===true},'marjorie');
   if(b.purpose==='cash_remittance')retailEntry(db,u,{request_id:'receipt-cash-'+m.id,unit_id:b.unit_id,day:m.day,kind:'remittance',amount_cents:m.amount_cents,counterparty:recipient?.name||'Responsable de cuenta',description:'Depósito desde caja · comprobante '+m.id});
   const auto=isLili(u)&&b.unit_id==='marjorie-norte'&&recipient?.name==='Liliana';
-  if(auto)confirmStoreReceipt(db,u,m.id,'on_upload');else if(!reconcileRecordedReceipt(db,m.id))queueReceiptNotice(db,m.id);
+  autoConfirmNotificationReceipts(db);
+  const reconciled=db.prepare('SELECT status FROM finance_movements WHERE id=?').get(m.id).status==='reconciled';
+  if(!reconciled){if(auto)confirmStoreReceipt(db,u,m.id,'on_upload');else if(!reconcileRecordedReceipt(db,m.id))queueReceiptNotice(db,m.id);}
   return response(db.prepare('SELECT * FROM finance_movements WHERE id=?').get(m.id));
  })();
 }
@@ -289,6 +293,7 @@ export function storeReceipts(db, user) {
 }
 export function attachOperations(db, user, data, options={}) {
   data.user=user;
+  data.bank_reader_health=bankReaderHealth(db,user);
   if(retailManagement(user)&&db.prepare("SELECT 1 FROM sqlite_master WHERE name='finance_staff_clock_meta'").get()){const active=db.prepare('SELECT active_from FROM finance_staff_clock_meta WHERE id=1').get().active_from;data.staff_attendance={pending:clockRange(db,active,financeDay()).filter(r=>r.needs_review).map(r=>({day:r.day,employee:r.employee,unit_id:r.unit_id}))};}
   const scope = data.businesses.map((b) => b.id);
   data.incoming_notices = incomingNotices(db, user);

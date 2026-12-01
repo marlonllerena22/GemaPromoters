@@ -1,6 +1,7 @@
 import test from 'node:test';import assert from 'node:assert/strict';import crypto from 'node:crypto';import Database from 'better-sqlite3';
 import {initFinanceDb,financeDay} from '../src/finance-db.js';import {initProfileAccess} from '../src/finance-profile-access.js';import {initRetail} from '../src/finance-retail.js';import {encryptDocument} from '../src/finance-ai.js';
-import {profilePermissions} from '../../shared/finance-access.mjs';import {storeReceiptRoute} from '../../shared/finance-store-receipts.mjs';
+import {profilePermissions} from '../../shared/finance-access.mjs';import {storeReceiptRoute,receivingBank,receiptBlockingWarnings} from '../../shared/finance-store-receipts.mjs';
+import {initBankNotifications,ingestBankNotifications} from '../src/finance-bank-notifications.js';
 import {flushPaymentPush} from '../src/finance-push.js';
 import {activateReceiptCredits,storeReceiptDetails} from '../src/finance-receipts.js';import {registerStoreReceipt,storeReceipts,confirmStoreReceipt,putPrivateSetting} from '../src/finance-operations.js';import {recordedAccountBalance} from '../src/finance-check-ledger.js';
 const user=(username,unit)=>profilePermissions({username,name:username,role:username==='marlon'?'owner':'collector',business_ids:['marjorie'],unit_ids:unit?[unit]:[]});
@@ -9,6 +10,32 @@ function fixture(t){process.env.FINANCE_DOCUMENT_KEY='store-upload-test-private-
  return {db,ids,proof};}
 test('routing follows bank override, local defaults and named Valle destinations',()=>{for(const unit of ['norte','sur','valle','bosque'])for(const holder of [null,'owner','lili','morelia','more-sur'])assert.equal(storeReceiptRoute({unit_id:'marjorie-'+unit,receiving_bank:'Banco de Guayaquil',receiving_holder:holder}).name,'Marlon');for(const bank of ['Pichincha','Produbanco','Pacífico']){assert.equal(storeReceiptRoute({unit_id:'marjorie-sur',receiving_bank:bank,account_holder:'owner'}).name,'Morelia');assert.equal(storeReceiptRoute({unit_id:'marjorie-norte',receiving_bank:bank}).name,'Liliana');}assert.equal(storeReceiptRoute({unit_id:'marjorie-valle',receiving_holder:'lili'}).name,'Liliana');assert.equal(storeReceiptRoute({unit_id:'marjorie-valle',receiving_holder:'morelia'}).name,'Morelia');assert.equal(storeReceiptRoute({unit_id:'marjorie-valle'}).name,'Marlon');});
 test('local fallback never overrides a different named beneficiary',t=>{const {db}=fixture(t);for(const [unit,name] of [['marjorie-norte','Morelia'],['marjorie-sur','Marlon']])assert.equal(storeReceiptDetails(db,user('marlon'),{receiving_bank:'Pichincha',counterparty:name},unit).account_id,null);});
+
+test('corporate bank names match uniquely and advisory warnings allow routing, never immediate credit',t=>{
+ const {db,proof,ids}=fixture(t),unit='marjorie-valle';
+ for(const [raw,canonical] of [['Banco Pichincha C.A.','Pichincha'],['Banco de Guayaquil S.A.','Guayaquil'],['Banco del Pacífico S.A.','Pacífico']])assert.equal(receivingBank(raw),canonical);
+ for(const raw of ['Pichincha y Guayaquil','Pichincha desconocido','Banco falso'])assert.equal(receivingBank(raw),'');
+ const warnings=['El comprobante no demuestra por sí solo acreditación bancaria.','El documento es una foto de pantalla y no confirma acreditación bancaria por sí solo.','El monto de comisión ($0.41) aparece separado del monto principal.','La fecha visible incluye hora; se normalizó solo la fecha.'];
+ assert.deepEqual(receiptBlockingWarnings(warnings),[]);
+ assert.equal(receiptBlockingWarnings(['El comprobante no confirma acreditación bancaria. Monto borroso.']).length,1);
+ const r=registerStoreReceipt(db,user('nayeli',unit),{unit_id:unit,evidence_id:proof('nayeli',unit,{receiving_bank:'Banco Pichincha C.A.',counterparty:'Marlon',destination_account_suffix:'3333',warnings}),automatic:true});
+ assert.equal(db.prepare('SELECT account_id FROM finance_movements WHERE id=?').get(r.id).account_id,ids.owner);
+ assert.equal(r.confirmed,false);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_bank_transactions').get().n,0);
+});
+
+for(const first of [true,false])test(`store receipt resolves a bank notification missing its account, notification first=${first}`,t=>{
+ const {db,proof,ids}=fixture(t),unit='marjorie-valle';initBankNotifications(db);putPrivateSetting(db,'receipt_auto_confirm_from_notification',true);
+ const member=db.prepare("INSERT INTO finance_members(name,username,password_hash,role,business_ids) VALUES ('Marlon','marlon','unused','owner','[]')").run().lastInsertRowid;
+ const device={id:'store-phone',created_at:new Date(Date.now()-3600000).toISOString(),apps_json:JSON.stringify([{package_name:'bank.test',bank:'Pichincha',account_id:null,automatic:true}])};
+ db.prepare("INSERT INTO finance_notification_devices(id,client_id,member_id,session_hash,token_hash,apps_json,created_at,expires_at) VALUES (?,'store-client',?,'test','token',?,?,?)").run(device.id,member,device.apps_json,device.created_at,Date.now()+3600000);
+ const event={id:'received-store',package_name:'bank.test',posted_at:new Date().toISOString(),text:'Recibiste $20.00. Ana Perez te envió 20.00.'};
+ if(first)ingestBankNotifications(db,device,[event]);
+ const r=registerStoreReceipt(db,user('nayeli',unit),{unit_id:unit,evidence_id:proof('nayeli',unit,{counterparty:'Marlon',destination_account_suffix:'3333',payer_name:'Ana Perez'}),automatic:true});
+ if(!first)ingestBankNotifications(db,device,[event]);
+ assert.equal(db.prepare('SELECT status FROM finance_movements WHERE id=?').get(r.id).status,'reconciled');
+ assert.equal(recordedAccountBalance(db,db.prepare('SELECT * FROM finance_accounts WHERE id=?').get(ids.owner)),2000);
+ ingestBankNotifications(db,device,[event]);assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_bank_transactions').get().n,1);
+});
 test('queued notifications go only to the designated reviewer',async t=>{
  const {db,proof}=fixture(t),sent=[];
  for(const name of ['marlon','morelia','lili','martha','german']){const id=db.prepare("INSERT INTO finance_members(name,username,password_hash,role,business_ids) VALUES (?,?,'unused',?,'[\"marjorie\"]')").run(name,name,name==='marlon'?'owner':'collector').lastInsertRowid;const subscription={endpoint:'https://fcm.googleapis.com/'+name,keys:{auth:'a'.repeat(22),p256dh:'b'.repeat(87)}};db.prepare('INSERT INTO finance_push_subscriptions(endpoint_hash,member_id,encrypted) VALUES (?,?,?)').run(name,id,encryptDocument(Buffer.from(JSON.stringify(subscription))));}

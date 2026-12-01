@@ -78,6 +78,7 @@ export function OwnerHome() {
   return (
     <div className="gf-owner-home">
       {data.mail_status?.last_error&&<button className="gf-home-reminder" onClick={()=>navigate('conexiones')}><Bell size={21}/><span><strong>El correo bancario necesita reconexión</strong><small>No se están leyendo correos nuevos. Toca aquí para recuperar la conexión.</small></span><ChevronRight size={18}/></button>}
+      {data.bank_reader_health&&data.bank_reader_health.state!=='ready'&&<button className="gf-home-reminder" onClick={()=>navigate('conexiones')}><Bell size={21}/><span><strong>{data.bank_reader_health.state==='disconnected'?'Reconecta los avisos de tus bancos':'Comprueba el lector de tu celular'}</strong><small>{data.bank_reader_health.state==='disconnected'?'El servidor no tiene un celular autorizado. Abre la APK y pulsa Guardar conexión.':'Abre la APK y revisa el permiso de Android para comprobar que siga leyendo avisos.'}</small>{data.bank_reader_health.last_received_at&&<small>Último envío recibido: {dateLabel(data.bank_reader_health.last_received_at)}</small>}</span><ChevronRight size={18}/></button>}
       <header className="gf-home-greeting">
         <div>
           <span>
