@@ -97,3 +97,15 @@ test('calendar supports seven staff for a 31-day month and protects an open cloc
  const before=db.prepare('SELECT * FROM finance_staff_clock').all(),r=importPlannedCalendar(db,cipher([{day:'2026-12-03',employee:'Belén',unit_id:null}]));
  assert.equal(r.conflicts,1);assert.equal(db.prepare("SELECT unit_id FROM finance_staff_schedule WHERE employee='Belén' AND day='2026-12-03'").get().unit_id,'marjorie-bosque');assert.deepEqual(db.prepare('SELECT * FROM finance_staff_clock').all(),before);
 });
+
+test('calendar import verifies personal start times and preserves the other employee policy',t=>{
+ process.env.FINANCE_DOCUMENT_KEY='calendar-test-fixture-key-thirty-two-characters';const db=fixture(t);initStaffClock(db);
+ db.prepare("INSERT INTO finance_members(name,username,password_hash,role,business_ids) VALUES ('Marlon','marlon','unused','owner','[\"marjorie\"]')").run();
+ const entries=[{day:'2099-12-15',employee:'Martha',unit_id:'marjorie-bosque',start_time:'11:00'},{day:'2099-12-15',employee:'Belén',unit_id:'marjorie-bosque'}];
+ const seal=entries=>encryptDocument(Buffer.from(JSON.stringify({kind:'planned-calendar-v1',id:crypto.randomUUID(),owner:'marlon',month:'2099-12',expires_at:new Date(Date.now()+60000).toISOString(),entries}))).toString('base64');
+ assert.equal(importPlannedCalendar(db,seal(entries)).verified,true);
+ assert.deepEqual(db.prepare('SELECT employee,start_time FROM finance_staff_start_overrides').all(),[{employee:'Martha',start_time:'11:00'}]);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_staff_clock').get().n,0);
+ assert.equal(importPlannedCalendar(db,seal([{...entries[0],start_time:'25:00'}])).rejected,true);
+ assert.equal(db.prepare('SELECT start_time FROM finance_staff_start_overrides').get().start_time,'11:00');
+});

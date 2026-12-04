@@ -8,11 +8,26 @@ import {initStaffClock,defaultClockSettings,saveClockSettings,punchClock,myClock
 import {saveStaffSchedule} from '../src/finance-staff-calendar.js';
 import {defaultRetailSettings} from '../../shared/finance-retail.mjs';
 import {encryptDocument} from '../src/finance-ai.js';
+import {savePlannedStart} from '../src/finance-staff-clock.js';
 
 const owner={username:'marlon',role:'owner',business_ids:['marjorie'],unit_ids:[]},more={...owner,username:'morelia',role:'collector'},german={...owner,username:'german',role:'viewer'},staff={username:'selena',role:'collector',business_ids:['marjorie'],unit_ids:['marjorie-sur']};
 const now=(d,h='18:30')=>new Date(d+'T'+h+':00-05:00');
 function fixture(t){const db=new Database(':memory:');initFinanceDb(db);initProfileAccess(db,{seedAccounts:false});initRetail(db);initStaffClock(db,now('2026-10-31'));t.after(()=>db.close());return db;}
 function schedule(db,day,employee='Selena',unit='marjorie-sur'){db.prepare('INSERT INTO finance_staff_schedule VALUES (?,?,?,0,?)').run(day,employee,unit,'fixture');}
+
+test('a personal planned start affects only that employee and date, retaining real punches and unknown closing time',t=>{
+ const db=fixture(t),day='2026-12-15',martha={username:'martha',role:'collector',business_ids:['marjorie'],unit_ids:['marjorie-bosque']};
+ for(const d of [day,'2026-12-16'])for(const e of ['Martha','Belén'])schedule(db,d,e,'marjorie-bosque');
+ savePlannedStart(db,owner,{day,employee:'Martha',unit_id:'marjorie-bosque',start_time:'11:00'},now('2026-12-04'));
+ assert.deepEqual(myClock(db,martha,now(day,'10:00')).hours,{start:'11:00',end:null});
+ assert.equal(myClock(db,{...martha,username:'belen'},now(day,'10:00')).hours,null);
+ assert.equal(myClock(db,martha,now('2026-12-16','10:00')).hours,null);
+ punchClock(db,martha,{action:'in'},now(day,'11:03'));assert.equal(myClock(db,martha,now(day,'11:03')).late_minutes,0);
+ assert.throws(()=>savePlannedStart(db,owner,{day,employee:'Martha',unit_id:'marjorie-bosque',start_time:'12:00'},now(day,'11:04')),e=>e.status===409);
+ assert.equal(clockRange(db,day,day,now(day,'13:00')).find(r=>r.employee==='Martha').needs_review,false);
+ assert.equal(clockRange(db,day,day,now('2026-12-16','09:00')).find(r=>r.employee==='Martha').needs_review,true);
+ assert.throws(()=>reviewClock(db,owner,{day,employee:'Belén',action:'unjustified',reason:'No marcó'},now(day,'13:00')));
+});
 function settings(db,day){const s={...defaultClockSettings(),tolerance_minutes:5,late_fine_cents:200,absence_day_cents:1500,absence_fine_cents:500};saveClockSettings(db,owner,{effective_day:day,settings:s},now(day,'08:00'));return s;}
 test('authorized arrival adjustment applies only scheduled staff and preserves exits and rest days',t=>{
  const db=fixture(t),day='2026-11-13';schedule(db,day);schedule(db,day,'Martha','marjorie-norte');schedule(db,day,'Yamileth',null);

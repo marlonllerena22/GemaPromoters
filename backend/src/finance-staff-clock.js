@@ -18,6 +18,7 @@ export function initStaffClock(db,now=new Date()){
  db.exec(`CREATE TABLE IF NOT EXISTS finance_staff_clock_settings(effective_day TEXT PRIMARY KEY,data_json TEXT NOT NULL,updated_by TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS finance_staff_clock_meta(id INTEGER PRIMARY KEY CHECK(id=1),active_from TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS finance_staff_clock(day TEXT NOT NULL,employee TEXT NOT NULL,unit_id TEXT NOT NULL,data_json TEXT NOT NULL,PRIMARY KEY(day,employee));
+ CREATE TABLE IF NOT EXISTS finance_staff_start_overrides(day TEXT NOT NULL,employee TEXT NOT NULL,unit_id TEXT NOT NULL,start_time TEXT NOT NULL,updated_by TEXT NOT NULL,PRIMARY KEY(day,employee));
  CREATE TABLE IF NOT EXISTS finance_staff_clock_alerts(day TEXT NOT NULL,employee TEXT NOT NULL,kind TEXT NOT NULL,resolved INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(day,employee,kind));
  CREATE TABLE IF NOT EXISTS finance_staff_clock_deliveries(day TEXT NOT NULL,employee TEXT NOT NULL,kind TEXT NOT NULL,endpoint_hash TEXT NOT NULL,PRIMARY KEY(day,employee,kind,endpoint_hash));`);
  // Start absence detection the next day; no retroactive absences during rollout.
@@ -45,7 +46,21 @@ export function saveClockSettings(db,user,body,now=new Date()){
 }
 function readClock(db,day,employee){const r=db.prepare('SELECT * FROM finance_staff_clock WHERE day=? AND employee=?').get(day,employee);return r?{day:r.day,employee:r.employee,unit_id:r.unit_id,...JSON.parse(r.data_json)}:null;}
 function writeClock(db,r){const {day,employee,unit_id,...data}=r;db.prepare('INSERT INTO finance_staff_clock VALUES (?,?,?,?) ON CONFLICT(day,employee) DO UPDATE SET unit_id=excluded.unit_id,data_json=excluded.data_json').run(day,employee,unit_id,JSON.stringify(data));}
-function baseClock(db,s){const cfg=clockSettings(db,s.day),hours=cfg.hours[s.unit_id]?.[new Date(s.day+'T12:00:00Z').getUTCDay()]||null;return {day:s.day,employee:s.employee,unit_id:s.unit_id,in_at:null,out_at:null,late_minutes:null,review:null,reason:'',late_waived:false,policy:{...cfg,hours},reviewed_by:null};}
+export function savePlannedStart(db,user,{day,employee,unit_id,start_time},now=new Date()){
+ if(!retailEditor(user))fail('Solo Marlon y Morelia organizan la asistencia',403);
+ if(validDay(day)<financeDay(now)||!RETAIL_STAFF.includes(employee)||!RETAIL_STORES[unit_id]||!/^([01]\d|2[0-3]):[0-5]\d$/.test(start_time))fail('Revisa la fecha y hora de entrada');
+ const s=db.prepare('SELECT * FROM finance_staff_schedule WHERE day=? AND employee=?').get(day,employee);
+ if(s?.unit_id!==unit_id||s.worked||readClock(db,day,employee))fail('La jornada ya tiene asistencia o no corresponde al local',409);
+ const end=clockSettings(db,day).hours[unit_id]?.[new Date(day+'T12:00:00Z').getUTCDay()]?.end;
+ if(end&&start_time>=end)fail('La entrada debe ser anterior a la salida');
+ const old=db.prepare('SELECT * FROM finance_staff_start_overrides WHERE day=? AND employee=?').get(day,employee);
+ db.prepare('INSERT INTO finance_staff_start_overrides VALUES (?,?,?,?,?) ON CONFLICT(day,employee) DO UPDATE SET unit_id=excluded.unit_id,start_time=excluded.start_time,updated_by=excluded.updated_by').run(day,employee,unit_id,start_time,user.username);
+ audit(db,user.username,'staff.clock.planned_start','staff_schedule',day+employee,old,{day,employee,unit_id,start_time},'marjorie');
+}
+function baseClock(db,s){const cfg=clockSettings(db,s.day),regular=cfg.hours[s.unit_id]?.[new Date(s.day+'T12:00:00Z').getUTCDay()]||null;
+ const override=db.prepare('SELECT start_time FROM finance_staff_start_overrides WHERE day=? AND employee=? AND unit_id=?').get(s.day,s.employee,s.unit_id);
+ const hours=override?{start:override.start_time,end:regular?.end||null}:regular;
+ return {day:s.day,employee:s.employee,unit_id:s.unit_id,in_at:null,out_at:null,late_minutes:null,review:null,reason:'',late_waived:false,policy:{...cfg,hours},reviewed_by:null};}
 function present(db,r,yes){
  const other=db.prepare('SELECT 1 FROM finance_retail_attendance WHERE day=? AND employee=? AND unit_id<>?').get(r.day,r.employee,r.unit_id);
  if(yes&&other)fail('Ya hay asistencia en otro local; revisa esa jornada antes de continuar',409);
@@ -63,8 +78,8 @@ export function clockState(db,s,now=new Date()){
  const r=readClock(db,s.day,s.employee),base=r||(s.unit_id?baseClock(db,s):{}),active=db.prepare('SELECT active_from FROM finance_staff_clock_meta WHERE id=1').get().active_from;
  let status=!s.unit_id?'rest':s.worked?'worked':s.day<active?'legacy':'scheduled';
  if(base.review==='justified')status='justified';else if(base.review==='unjustified')status='unjustified';else if(base.out_at||base.review==='present')status='worked';else if(base.in_at)status=base.late_minutes>0?'late':'present';
- else if(s.unit_id&&s.day>=active&&!s.worked&&(base.policy?.hours?now.getTime()>=at(s.day,base.policy.hours.end):s.day<financeDay(now)))status='missing';
- const charges=clockCharges(r);return {...s,...base,status,charges,needs_review:status==='missing'||!!(base.in_at&&!base.out_at&&base.review!=='present'&&(base.policy?.hours?now.getTime()>=at(s.day,base.policy.hours.end):s.day<financeDay(now))),active_from:active};
+ else if(s.unit_id&&s.day>=active&&!s.worked&&(base.policy?.hours?.end?now.getTime()>=at(s.day,base.policy.hours.end):s.day<financeDay(now)))status='missing';
+ const charges=clockCharges(r);return {...s,...base,status,charges,needs_review:status==='missing'||!!(base.in_at&&!base.out_at&&base.review!=='present'&&(base.policy?.hours?.end?now.getTime()>=at(s.day,base.policy.hours.end):s.day<financeDay(now))),active_from:active};
 }
 export function myClock(db,user,now=new Date()){
  if(!isStoreStaff(user)||!staffNames[user.username])fail('Marcación solo para las colaboradoras de locales',403);
@@ -149,7 +164,7 @@ export function reviewClock(db,user,body,now=new Date()){
   const s=db.prepare('SELECT * FROM finance_staff_schedule WHERE day=? AND employee=?').get(day,employee);if(!s?.unit_id)fail('No hay un turno asignado');
   const old=readClock(db,day,employee),r=old||baseClock(db,s);
   if(['justified','unjustified'].includes(action)&&r.in_at)fail('Hay una llegada registrada: revisa el atraso o confirma la jornada');
-  if(action==='unjustified'&&(!r.policy.hours?day===financeDay(now):now<at(day,r.policy.hours.end)))fail('Espera al final del turno para confirmar una falta injustificada');
+  if(action==='unjustified'&&(!r.policy.hours?.end?day===financeDay(now):now<at(day,r.policy.hours.end)))fail('Espera al final del turno para confirmar una falta injustificada');
   if(action==='waive_late'&&!r.in_at)fail('No hay llegada registrada');
   if(action==='waive_late')r.late_waived=true;
   else {r.review=action==='reopen'?null:action;present(db,r,action==='present'||(action==='reopen'&&!!r.out_at));if(action==='reopen')r.late_waived=false;}

@@ -64,9 +64,10 @@ export function applyPrivateArrivals(db,payload=process.env.FINANCE_ARRIVAL_CORR
  if(!payload)return null;
  try{
   const job=JSON.parse(decryptDocument(Buffer.from(payload,'base64')).toString());
-  if(!['scheduled-arrivals-v1','employee-arrival-v1'].includes(job.kind)||!/^[a-f0-9-]{36}$/.test(job.id)||!Number.isFinite(Date.parse(job.expires_at))||Date.parse(job.expires_at)<Date.now()||Date.parse(job.expires_at)>Date.now()+2*3600000)throw new Error('Invalid arrival job');
+  if(!['scheduled-arrivals-v1','employee-arrival-v1','employee-arrivals-v1'].includes(job.kind)||!/^[a-f0-9-]{36}$/.test(job.id)||!Number.isFinite(Date.parse(job.expires_at))||Date.parse(job.expires_at)<Date.now()||Date.parse(job.expires_at)>Date.now()+2*3600000)throw new Error('Invalid arrival job');
+  if(job.kind==='employee-arrivals-v1'&&(!Array.isArray(job.entries)||!job.entries.length||job.entries.length>31||new Set(job.entries.map(e=>e.day+e.employee)).size!==job.entries.length))throw new Error('Invalid arrival entries');
   const key='scheduled-arrivals:'+job.id;let result=privateSetting(db,key);
-  if(!result){const owner=db.prepare("SELECT * FROM finance_members WHERE username=? AND role='owner' AND active=1").get(job.owner);if(!owner)throw new Error('Owner not found');db.transaction(()=>{const actor=effectiveMember(db,owner);result={day:job.day,entries:job.kind==='employee-arrival-v1'?[correctEmployeeArrival(db,actor,job)]:setScheduledArrivals(db,actor,job)};putPrivateSetting(db,key,result);})();}
+  if(!result){const owner=db.prepare("SELECT * FROM finance_members WHERE username=? AND role='owner' AND active=1").get(job.owner);if(!owner)throw new Error('Owner not found');db.transaction(()=>{const actor=effectiveMember(db,owner);result={day:job.day,entries:job.kind==='employee-arrivals-v1'?job.entries.map(e=>correctEmployeeArrival(db,actor,e)):job.kind==='employee-arrival-v1'?[correctEmployeeArrival(db,actor,job)]:setScheduledArrivals(db,actor,job)};putPrivateSetting(db,key,result);})();}
   console.info('[finance] Arrival correction '+job.id+'|'+encryptDocument(Buffer.from(JSON.stringify(result))).toString('base64'));return result;
  }catch{console.error('[finance] Arrival correction stopped: review calendar and existing punches');return {failed:true};}
 }
