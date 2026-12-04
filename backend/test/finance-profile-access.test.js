@@ -1,6 +1,8 @@
 import crypto from 'node:crypto';
 import {encryptDocument} from '../src/finance-ai.js';
 import {importPlannedCalendar} from '../src/finance-calendar-import.js';
+import {initStaffClock} from '../src/finance-staff-clock.js';
+import {RETAIL_STAFF} from '../../shared/finance-retail.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
@@ -82,4 +84,16 @@ test('encrypted calendar import preserves attendance, future payroll and later u
  const conflict=importPlannedCalendar(db,cipher({...job,id:crypto.randomUUID(),entries:[{day,employee:'Martha',unit_id:null}]}));assert.equal(conflict.conflicts,1);assert.equal(conflict.verified,false);assert.deepEqual(db.prepare('SELECT * FROM finance_retail_attendance').all(),before);
  assert.equal(importPlannedCalendar(db,cipher({...job,id:crypto.randomUUID(),expires_at:'2000-01-01'})).rejected,true);
  assert.equal(importPlannedCalendar(db,cipher({...job,id:crypto.randomUUID(),entries:[job.entries[0],job.entries[0]]})).rejected,true);
+});
+
+test('calendar supports seven staff for a 31-day month and protects an open clock entry',t=>{
+ process.env.FINANCE_DOCUMENT_KEY='calendar-test-fixture-key-thirty-two-characters';const db=fixture(t);initStaffClock(db);
+ db.prepare("INSERT INTO finance_members(name,username,password_hash,role,business_ids) VALUES ('Marlon','marlon','unused','owner','[\"marjorie\"]')").run();
+ const entries=Array.from({length:31},(_,i)=>RETAIL_STAFF.map(employee=>({day:'2026-12-'+String(i+1).padStart(2,'0'),employee,unit_id:employee==='Yajaira'?'marjorie-norte':null}))).flat();
+ const cipher=entries=>encryptDocument(Buffer.from(JSON.stringify({kind:'planned-calendar-v1',id:crypto.randomUUID(),owner:'marlon',month:'2026-12',expires_at:new Date(Date.now()+60000).toISOString(),entries}))).toString('base64');
+ const full=importPlannedCalendar(db,cipher(entries));assert.equal(full.verified,true);assert.equal(full.rows,217);assert.equal(full.assigned,31);
+ db.prepare("UPDATE finance_staff_schedule SET unit_id='marjorie-bosque' WHERE day='2026-12-03' AND employee='Belén'").run();
+ db.prepare("INSERT INTO finance_staff_clock VALUES ('2026-12-03','Belén','marjorie-bosque',?)").run(JSON.stringify({in_at:'2026-12-03T14:30:00Z',out_at:null}));
+ const before=db.prepare('SELECT * FROM finance_staff_clock').all(),r=importPlannedCalendar(db,cipher([{day:'2026-12-03',employee:'Belén',unit_id:null}]));
+ assert.equal(r.conflicts,1);assert.equal(db.prepare("SELECT unit_id FROM finance_staff_schedule WHERE employee='Belén' AND day='2026-12-03'").get().unit_id,'marjorie-bosque');assert.deepEqual(db.prepare('SELECT * FROM finance_staff_clock').all(),before);
 });

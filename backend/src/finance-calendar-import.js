@@ -14,7 +14,7 @@ export function importPlannedCalendar(db,payload=process.env.FINANCE_CALENDAR_IM
   const key='calendar-import:'+job.id,previous=privateSetting(db,key);if(previous)return {...previous,duplicate:true};
   const expiry=Date.parse(job.expires_at);if(!Number.isFinite(expiry)||expiry<Date.now()||expiry>Date.now()+2*3600000)throw new Error('Expired calendar job');
   const owner=db.prepare("SELECT username FROM finance_members WHERE username=? AND role='owner' AND active=1").get(job.owner);
-  if(!owner||!Array.isArray(job.entries)||job.entries.length<1||job.entries.length>186)throw new Error('Invalid owner or entries');
+  if(!owner||!Array.isArray(job.entries)||job.entries.length<1||job.entries.length>31*RETAIL_STAFF.length)throw new Error('Invalid owner or entries');
   const entries=job.entries.map(e=>{const day=validDay(e.day);if(!day.startsWith(job.month+'-')||!RETAIL_STAFF.includes(e.employee)||(e.unit_id!==null&&!RETAIL_STORES[e.unit_id]))throw new Error('Invalid assignment');return {day,employee:e.employee,unit_id:e.unit_id};});
   if(new Set(entries.map(e=>e.day+e.employee)).size!==entries.length)throw new Error('Duplicate assignments');
   const fingerprint=rows=>crypto.createHash('sha256').update(JSON.stringify([...rows].sort((a,b)=>(a.day+a.employee).localeCompare(b.day+b.employee)))).digest('hex');
@@ -24,7 +24,8 @@ export function importPlannedCalendar(db,payload=process.env.FINANCE_CALENDAR_IM
    for(const row of entries){
     const old=db.prepare('SELECT * FROM finance_staff_schedule WHERE day=? AND employee=?').get(row.day,row.employee);
     const actual=db.prepare('SELECT unit_id FROM finance_retail_attendance WHERE day=? AND employee=?').all(row.day,row.employee);
-    if((old?.worked&&old.unit_id!==row.unit_id)||actual.some(a=>a.unit_id!==row.unit_id)){conflicts++;continue;}
+    const clock=db.prepare("SELECT 1 FROM sqlite_master WHERE name='finance_staff_clock'").get()&&db.prepare('SELECT unit_id FROM finance_staff_clock WHERE day=? AND employee=?').get(row.day,row.employee);
+    if((old?.worked&&old.unit_id!==row.unit_id)||actual.some(a=>a.unit_id!==row.unit_id)||(clock&&clock.unit_id!==row.unit_id)){conflicts++;continue;}
     if(old?.worked)preserved_worked++;
     db.prepare('INSERT INTO finance_staff_schedule(day,employee,unit_id,worked,updated_by) VALUES (?,?,?,?,?) ON CONFLICT(day,employee) DO UPDATE SET unit_id=excluded.unit_id,updated_by=excluded.updated_by').run(row.day,row.employee,row.unit_id,old?.worked||0,'system:calendar-import');
     audit(db,'system:calendar-import','retail.schedule_import','staff_schedule',row.day+row.employee,old,{...row,requested_by:owner.username,job_id:job.id},'marjorie');
