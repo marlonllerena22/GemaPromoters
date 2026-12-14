@@ -1,8 +1,65 @@
 const products = [
-  { id: 'baggy-negro', name: 'Pantalón baggy', color: 'Negro', image: '/renji/pantalon-negro.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 20, stock: { S: 1, M: 4, L: 4, XL: 2 } },
-  { id: 'baggy-gris', name: 'Pantalón baggy', color: 'Gris', image: '/renji/pantalon-gris.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 21, stock: { S: 1, M: 2, L: 2, XL: 1 } },
+  { id: 'baggy-negro', name: 'Pantalón baggy', color: 'Negro', image: '/renji/pantalon-negro.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 20, stock: { 30: 1, 32: 4, 34: 4, 36: 2 } },
+  { id: 'baggy-gris', name: 'Pantalón baggy', color: 'Gris', image: '/renji/pantalon-gris.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 21, stock: { 30: 0, 32: 1, 34: 1, 36: 1 } },
   { id: 'hoodie-toros-negros', name: 'Hoodie Toros Negros', color: 'Negro', image: '/renji/hoodie-toros-negros.png', launchId: 'lanzamiento-3-hoodie-toros-negros', launchName: 'Lanzamiento 3 · Hoodie Toros Negros', itemType: 'hoodie', description: 'Hoodie negro de edición especial con detalles bordados.', price: 38.99, compareAtPrice: 45.99, featured: 1, sortOrder: 1, stock: { S: 2, M: 6, L: 6, XL: 4 } }
 ];
+
+export const RENJI_SIZES_BY_ITEM_TYPE = {
+  hoodie: ['S', 'M', 'L', 'XL'],
+  pants: ['30', '32', '34', '36']
+};
+
+export function renjiSizesForType(itemType) {
+  return RENJI_SIZES_BY_ITEM_TYPE[itemType] || [];
+}
+
+const pantsSizeAliases = { S: '30', M: '32', L: '34', XL: '36' };
+
+function ensureCatalogStockSupportsNumericSizes(db) {
+  const sql = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'renji_catalog_stock'").get()?.sql || '';
+  if (sql.includes("'30'")) return;
+  db.transaction(() => {
+    db.exec(`
+      DROP TABLE IF EXISTS renji_catalog_stock_next;
+      CREATE TABLE renji_catalog_stock_next (
+        establishment_id INTEGER NOT NULL, product_id TEXT NOT NULL,
+        size TEXT NOT NULL CHECK (size IN ('S','M','L','XL','30','32','34','36')),
+        quantity INTEGER NOT NULL CHECK (quantity >= 0 AND quantity = CAST(quantity AS INTEGER)),
+        PRIMARY KEY (establishment_id, product_id, size)
+      );
+      INSERT INTO renji_catalog_stock_next (establishment_id, product_id, size, quantity)
+        SELECT establishment_id, product_id, size, quantity FROM renji_catalog_stock;
+      DROP TABLE renji_catalog_stock;
+      ALTER TABLE renji_catalog_stock_next RENAME TO renji_catalog_stock;
+    `);
+  })();
+}
+
+function migratePantsToNumericSizes(db) {
+  const pantsProducts = db.prepare("SELECT establishment_id, id FROM renji_catalog_products WHERE item_type = 'pants'").all();
+  const readStock = db.prepare('SELECT size, quantity FROM renji_catalog_stock WHERE establishment_id = ? AND product_id = ?');
+  const removeStock = db.prepare('DELETE FROM renji_catalog_stock WHERE establishment_id = ? AND product_id = ? AND size = ?');
+  const saveStock = db.prepare(`INSERT INTO renji_catalog_stock (establishment_id, product_id, size, quantity)
+    VALUES (?, ?, ?, ?) ON CONFLICT(establishment_id, product_id, size) DO UPDATE SET quantity = excluded.quantity`);
+  db.transaction(() => {
+    for (const product of pantsProducts) {
+      const rows = readStock.all(product.establishment_id, product.id);
+      const alphaRows = rows.filter((row) => pantsSizeAliases[row.size]);
+      if (!alphaRows.length) continue;
+      const existingNumeric = new Map(rows.filter((row) => RENJI_SIZES_BY_ITEM_TYPE.pants.includes(row.size))
+        .map((row) => [row.size, Number(row.quantity || 0)]));
+      const alphaStock = new Map(alphaRows.map((row) => [row.size, Number(row.quantity || 0)]));
+      const isFirstNumericMigration = existingNumeric.size === 0;
+      for (const oldSize of Object.keys(pantsSizeAliases)) removeStock.run(product.establishment_id, product.id, oldSize);
+      for (const [oldSize, numericSize] of Object.entries(pantsSizeAliases)) {
+        const quantity = product.id === 'baggy-gris' && isFirstNumericMigration
+          ? ({ 30: 0, 32: 1, 34: 1, 36: 1 })[numericSize]
+          : (existingNumeric.get(numericSize) ?? alphaStock.get(oldSize) ?? 0);
+        saveStock.run(product.establishment_id, product.id, numericSize, quantity);
+      }
+    }
+  })();
+}
 
 export function initRenjiCatalog(db) {
   db.exec(`
@@ -13,7 +70,7 @@ export function initRenjiCatalog(db) {
     );
     CREATE TABLE IF NOT EXISTS renji_catalog_stock (
       establishment_id INTEGER NOT NULL, product_id TEXT NOT NULL,
-      size TEXT NOT NULL CHECK (size IN ('S','M','L','XL')),
+      size TEXT NOT NULL CHECK (size IN ('S','M','L','XL','30','32','34','36')),
       quantity INTEGER NOT NULL CHECK (quantity >= 0 AND quantity = CAST(quantity AS INTEGER)),
       PRIMARY KEY (establishment_id, product_id, size)
     );
@@ -23,6 +80,7 @@ export function initRenjiCatalog(db) {
       notes TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
   `);
+  ensureCatalogStockSupportsNumericSizes(db);
   const add = (table, column, definition) => {
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some((row) => row.name === column)) {
       db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
@@ -57,6 +115,7 @@ export function initRenjiCatalog(db) {
     description = CASE WHEN description = '' THEN 'Pantalón baggy de corte amplio.' ELSE description END,
     sort_order = CASE WHEN sort_order = 100 THEN CASE id WHEN 'baggy-negro' THEN 20 ELSE 21 END ELSE sort_order END
     WHERE id IN ('baggy-negro', 'baggy-gris')`).run();
+  migratePantsToNumericSizes(db);
   db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_renji_registration_request ON renji_registrations(establishment_id, request_key)');
 }
 
@@ -83,7 +142,9 @@ export function seedRenjiCatalog(db, establishmentId) {
 export function renjiCatalog(db, establishmentId) {
   return db.prepare('SELECT * FROM renji_catalog_products WHERE establishment_id = ? ORDER BY featured DESC, sort_order ASC, id DESC').all(establishmentId)
     .map((product) => ({ ...product, sizes: db.prepare(`SELECT size, quantity FROM renji_catalog_stock
-      WHERE establishment_id = ? AND product_id = ? ORDER BY CASE size WHEN 'S' THEN 1 WHEN 'M' THEN 2 WHEN 'L' THEN 3 ELSE 4 END`)
+      WHERE establishment_id = ? AND product_id = ? ORDER BY CASE size
+        WHEN 'S' THEN 1 WHEN '30' THEN 1 WHEN 'M' THEN 2 WHEN '32' THEN 2
+        WHEN 'L' THEN 3 WHEN '34' THEN 3 WHEN 'XL' THEN 4 WHEN '36' THEN 4 ELSE 5 END`)
       .all(establishmentId, product.id) }));
 }
 
@@ -104,12 +165,15 @@ export function validateCatalogPayload(db, establishmentId, payload) {
 
 export function moveCatalogStock(db, establishmentId, productId, size, quantity, notes) {
   if (!Number.isSafeInteger(quantity) || quantity === 0) throw catalogError('La cantidad debe ser un número entero positivo.', 400);
+  const product = db.prepare('SELECT item_type FROM renji_catalog_products WHERE establishment_id = ? AND id = ?')
+    .get(establishmentId, productId);
+  const catalogSize = product?.item_type === 'pants' ? (pantsSizeAliases[size] || size) : size;
   const result = db.prepare(`UPDATE renji_catalog_stock SET quantity = quantity + ?
     WHERE establishment_id = ? AND product_id = ? AND size = ? AND quantity + ? >= 0`)
-    .run(quantity, establishmentId, productId, size, quantity);
-  if (!result.changes) throw catalogError(`No hay suficientes unidades en talla ${size} del color seleccionado. Elige otra talla o reduce la cantidad.`);
+    .run(quantity, establishmentId, productId, catalogSize, quantity);
+  if (!result.changes) throw catalogError(`No hay suficientes unidades en talla ${catalogSize} del color seleccionado. Elige otra talla o reduce la cantidad.`);
   db.prepare('INSERT INTO renji_catalog_movements (establishment_id, product_id, size, quantity, notes) VALUES (?, ?, ?, ?, ?)')
-    .run(establishmentId, productId, size, quantity, notes);
+    .run(establishmentId, productId, catalogSize, quantity, notes);
 }
 
 export function releaseRegistrationStock(db, registration, reason) {

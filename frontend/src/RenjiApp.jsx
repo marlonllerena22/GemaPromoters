@@ -16,7 +16,11 @@ const ecuadorDateTime = (value) => {
     timeStyle: 'short'
   }).format(parsed);
 };
-const sizes = ['S', 'M', 'L', 'XL'];
+const hoodieSizes = ['S', 'M', 'L', 'XL'];
+const pantsSizes = ['30', '32', '34', '36'];
+const catalogSizes = [...hoodieSizes, ...pantsSizes];
+const sizesForItemType = (itemType) => itemType === 'pants' ? pantsSizes : hoodieSizes;
+const numericPantsSize = (size) => ({ S: '30', M: '32', L: '34', XL: '36' })[size] || size;
 const itemLabels = {
   hoodie: 'Hoodie',
   pants: 'Pantalon'
@@ -69,9 +73,9 @@ const emptyOrder = {
   purchase_channel: 'other',
   product_id: 'baggy-negro',
   selection_type: 'pants',
-  size: 'M',
+  size: '34',
   hoodie_size: 'M',
-  pants_size: 'M',
+  pants_size: '34',
   quantity: 1,
   registration_type: 'paid',
   deposit_amount: '',
@@ -82,14 +86,14 @@ const emptyOrder = {
 const emptyStockItem = {
   product_id: 'baggy-negro',
   item_type: 'pants',
-  size: 'M',
+  size: '30',
   quantity: ''
 };
 
 const emptyProduct = {
   id: '', name: '', item_type: 'hoodie', color: 'Negro', description: '', image_url: '',
   price: '', compare_at_price: '', launch_id: '', launch_name: '', active: true, featured: false,
-  sort_order: 100, stock: { S: 0, M: 0, L: 0, XL: 0 }
+  sort_order: 100, stock: { S: 0, M: 0, L: 0, XL: 0, 30: 0, 32: 0, 34: 0, 36: 0 }
 };
 
 function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = false, onLogout }) {
@@ -168,6 +172,9 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
   }, [overview.stock]);
 
   function formFromRecord(record) {
+    const product = (overview.catalog || []).find((entry) => entry.id === record.product_id);
+    const originalPantsSize = record.pants_size || record.size || 'M';
+    const pantsSize = product?.item_type === 'pants' ? numericPantsSize(originalPantsSize) : originalPantsSize;
     return {
       customer_name: record.customer_name || '',
       customer_cedula: record.customer_cedula || '',
@@ -179,9 +186,9 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
       purchase_channel: record.purchase_channel || 'other',
       product_id: record.product_id || '',
       selection_type: record.selection_type || 'set',
-      size: record.size || 'M',
+      size: record.selection_type === 'pants' && product?.item_type === 'pants' ? pantsSize : (record.size || 'M'),
       hoodie_size: record.hoodie_size || record.size || 'M',
-      pants_size: record.pants_size || record.size || 'M',
+      pants_size: pantsSize,
       quantity: record.quantity || 1,
       registration_type: record.registration_type || (Number(record.deposit_amount || 0) > 0 ? 'separation' : 'paid'),
       deposit_amount: record.deposit_amount || '',
@@ -262,7 +269,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
       description: product.description || '', image_url: product.image_url, price: product.price || '',
       compare_at_price: product.compare_at_price || '', launch_id: product.launch_id, launch_name: product.launch_name,
       active: Boolean(product.active), featured: Boolean(product.featured), sort_order: product.sort_order ?? 100,
-      stock: Object.fromEntries(sizes.map((size) => [size, Number(product.sizes.find((row) => row.size === size)?.quantity || 0)]))
+      stock: Object.fromEntries(catalogSizes.map((size) => [size, Number(product.sizes.find((row) => row.size === size)?.quantity || 0)]))
     });
     setEditingProductId(product.id);
     setProductPanelOpen(true);
@@ -522,7 +529,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 <label className="span-2">Descripción<input value={productForm.description} onChange={(e) => setProductForm({ ...productForm, description: e.target.value })} placeholder="Material, corte y detalles importantes" /></label>
                 <label className="span-2">Foto del producto<input type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => readProductImage(e.target.files?.[0])} required={!productForm.image_url} /></label>
                 {productForm.image_url && <img className="renji-product-form-preview span-2" src={productForm.image_url} alt="Vista previa" />}
-                <div className="renji-product-stock-editor span-2"><strong>Stock inicial / actual por talla</strong><div>{sizes.map((size) => <label key={size}>Talla {size}<input type="number" min="0" step="1" value={productForm.stock[size]} onChange={(e) => setProductForm({ ...productForm, stock: { ...productForm.stock, [size]: Number(e.target.value) } })} /></label>)}</div></div>
+                <div className="renji-product-stock-editor span-2"><strong>Stock inicial / actual por talla</strong><div>{sizesForItemType(productForm.item_type).map((size) => <label key={size}>Talla {size}<input type="number" min="0" step="1" value={productForm.stock[size]} onChange={(e) => setProductForm({ ...productForm, stock: { ...productForm.stock, [size]: Number(e.target.value) } })} /></label>)}</div></div>
                 <label className="renji-check-label"><input type="checkbox" checked={productForm.featured} onChange={(e) => setProductForm({ ...productForm, featured: e.target.checked })} />Destacar como nuevo</label>
                 <label className="renji-check-label"><input type="checkbox" checked={productForm.active} onChange={(e) => setProductForm({ ...productForm, active: e.target.checked })} />Visible y disponible</label>
                 <button className="renji-primary span-2" type="submit">{editingProductId ? 'Guardar producto' : 'Crear producto y cargar stock'}</button>
@@ -554,7 +561,10 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                   <select value={orderForm.product_id || orderForm.selection_type} onChange={(e) => {
                     const product = overview.catalog?.find((entry) => entry.id === e.target.value);
                     const productType = product?.item_type || e.target.value;
-                    const nextSize = productType === 'pants' ? orderForm.pants_size : orderForm.hoodie_size;
+                    const productSizes = product?.sizes?.map((variant) => variant.size) || hoodieSizes;
+                    const nextSize = product?.sizes?.find((variant) => Number(variant.quantity) > 0)?.size
+                      || productSizes[0]
+                      || (productType === 'pants' ? orderForm.pants_size : orderForm.hoodie_size);
                     setOrderForm({ ...orderForm, product_id: product?.id || '', selection_type: productType,
                       size: nextSize, pants_size: productType === 'pants' ? nextSize : orderForm.pants_size,
                       hoodie_size: productType === 'hoodie' ? nextSize : orderForm.hoodie_size });
@@ -570,14 +580,18 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 {orderForm.selection_type !== 'pants' && (
                   <label>Talla hoodie
                     <select value={orderForm.hoodie_size} onChange={(e) => setOrderForm({ ...orderForm, hoodie_size: e.target.value, size: e.target.value })}>
-                      {sizes.map((size) => <option key={size} value={size}>{size}</option>)}
+                      {(overview.catalog?.find((product) => product.id === orderForm.product_id)?.item_type === 'hoodie'
+                        ? overview.catalog.find((product) => product.id === orderForm.product_id).sizes.map((variant) => variant.size)
+                        : hoodieSizes).map((size) => <option key={size} value={size}>{size}</option>)}
                     </select>
                   </label>
                 )}
                 {orderForm.selection_type !== 'hoodie' && (
                   <label>Talla pantalon
                     <select value={orderForm.pants_size} onChange={(e) => setOrderForm({ ...orderForm, pants_size: e.target.value, size: orderForm.selection_type === 'pants' ? e.target.value : orderForm.size })}>
-                      {sizes.map((size) => <option key={size} value={size}>{size}</option>)}
+                      {(overview.catalog?.find((product) => product.id === orderForm.product_id)?.item_type === 'pants'
+                        ? overview.catalog.find((product) => product.id === orderForm.product_id).sizes.map((variant) => variant.size)
+                        : hoodieSizes).map((size) => <option key={size} value={size}>{size}</option>)}
                     </select>
                   </label>
                 )}
@@ -616,7 +630,8 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                     <select value={item.product_id || item.item_type} onChange={(e) => {
                       const product = overview.catalog?.find((entry) => entry.id === e.target.value);
                       const items = [...stockForm.items];
-                      items[index] = { ...item, product_id: product?.id || '', item_type: product?.item_type || e.target.value };
+                      items[index] = { ...item, product_id: product?.id || '', item_type: product?.item_type || e.target.value,
+                        size: product?.sizes?.[0]?.size || 'M' };
                       setStockForm({ ...stockForm, items });
                     }}>
                       {(overview.catalog || []).map((product) => <option key={product.id} value={product.id}>{product.name} - {product.color}</option>)}
@@ -628,7 +643,8 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                       items[index] = { ...item, size: e.target.value };
                       setStockForm({ ...stockForm, items });
                     }}>
-                      {sizes.map((size) => <option key={size} value={size}>{size}</option>)}
+                      {(overview.catalog?.find((product) => product.id === item.product_id)?.sizes?.map((variant) => variant.size)
+                        || hoodieSizes).map((size) => <option key={size} value={size}>{size}</option>)}
                     </select>
                     <input type="number" min="1" placeholder="Cantidad" value={item.quantity} onChange={(e) => {
                       const items = [...stockForm.items];
@@ -661,7 +677,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 <article key={itemType}>
                   <strong>{itemLabels[itemType]}</strong>
                   <div>
-                    {sizes.map((size) => <span key={size}>{size}: <b>{stockByType[itemType]?.[size] || 0}</b></span>)}
+                    {hoodieSizes.map((size) => <span key={size}>{size}: <b>{stockByType[itemType]?.[size] || 0}</b></span>)}
                   </div>
                 </article>
               ))}

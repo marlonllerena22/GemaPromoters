@@ -2,10 +2,11 @@ import { requireAdmin } from './auth.js';
 import { toMoney } from './db.js';
 import nodemailer from 'nodemailer';
 import { createHash } from 'node:crypto';
-import { renjiCatalog, validateCatalogPayload, moveCatalogStock, releaseRegistrationStock, catalogError } from './renji-catalog.js';
+import { renjiCatalog, renjiSizesForType, validateCatalogPayload, moveCatalogStock, releaseRegistrationStock, catalogError } from './renji-catalog.js';
 
-const sizes = ['S', 'M', 'L', 'XL'];
+const sizes = [...renjiSizesForType('hoodie'), ...renjiSizesForType('pants')];
 const itemTypes = ['hoodie', 'pants'];
+const legacyPantsSize = { 30: 'S', 32: 'M', 34: 'L', 36: 'XL' };
 const SUKUNA_LAUNCH = { id: 'lanzamiento-1-sukuna', name: 'Lanzamiento 1 · Conjunto Sukuna' };
 
 function cleanText(value) {
@@ -191,6 +192,9 @@ function readPublicCatalogItems(db, establishmentId, body, legacyPayload) {
       size
     };
     const product = validateCatalogPayload(db, establishmentId, normalized);
+    if (!renjiSizesForType(product.item_type).includes(size)) {
+      throw catalogError(`La talla ${size} no corresponde a esta prenda. Selecciona una talla disponible.`, 400);
+    }
     return {
       item_type: product.item_type,
       product_id: normalized.productId,
@@ -335,7 +339,9 @@ function readOrderPayload(body, { paidByDefault = false, registrationType = null
   const baseSize = normalizeSize(body.size);
   const hoodieSize = normalizeSize(body.hoodie_size) || baseSize;
   const pantsSize = normalizeSize(body.pants_size) || baseSize;
-  const size = selectionType === 'pants' ? pantsSize : hoodieSize;
+  // The original order tables constrain this compatibility field to S/M/L/XL.
+  // The real pants size is preserved in pants_size and in catalog_items_json.
+  const size = selectionType === 'pants' ? (legacyPantsSize[pantsSize] || pantsSize) : hoodieSize;
   const quantity = Number(body.quantity ?? 1);
   if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > 1000) {
     throw catalogError('La cantidad debe ser un número entero entre 1 y 1000.', 400);
@@ -677,7 +683,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       throw catalogError('La imagen debe ser un archivo seleccionado o una URL https válida.', 400);
     }
     if (imageUrl.length > 8_000_000) throw catalogError('La imagen es demasiado pesada. Usa una imagen menor a 6 MB.', 400);
-    const stock = Object.fromEntries(sizes.map((size) => {
+    const stock = Object.fromEntries(renjiSizesForType(itemType).map((size) => {
       const quantity = Number(body.stock?.[size] ?? 0);
       if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > 10000) throw catalogError(`El stock de talla ${size} no es válido.`, 400);
       return [size, quantity];
@@ -698,7 +704,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(establishmentId, product.id, product.name, product.color, product.imageUrl, product.active, product.launchId,
             product.launchName, product.itemType, product.description, product.price, product.compareAtPrice, product.featured, product.sortOrder);
-        for (const size of sizes) {
+        for (const size of renjiSizesForType(product.itemType)) {
           db.prepare('INSERT INTO renji_catalog_stock (establishment_id, product_id, size, quantity) VALUES (?, ?, ?, ?)')
             .run(establishmentId, product.id, size, product.stock[size]);
           if (product.stock[size]) db.prepare(`INSERT INTO renji_catalog_movements
@@ -728,7 +734,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
           .run(product.name, product.color, product.imageUrl, product.active, product.launchId, product.launchName,
             product.itemType, product.description, product.price, product.compareAtPrice, product.featured, product.sortOrder,
             establishmentId, existing.id);
-        for (const size of sizes) {
+        for (const size of renjiSizesForType(product.itemType)) {
           const current = db.prepare(`SELECT quantity FROM renji_catalog_stock
             WHERE establishment_id = ? AND product_id = ? AND size = ?`).get(establishmentId, existing.id, size);
           const difference = product.stock[size] - Number(current?.quantity || 0);
@@ -772,7 +778,9 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
         productId: firstCatalogItem.product_id,
         productName: firstCatalogItem.product_name,
         color: firstCatalogItem.color,
-        size: firstCatalogItem.size,
+        size: firstCatalogItem.item_type === 'pants'
+          ? (legacyPantsSize[firstCatalogItem.size] || firstCatalogItem.size)
+          : firstCatalogItem.size,
         selectionType: firstCatalogItem.item_type,
         pantsSize: firstCatalogItem.item_type === 'pants' ? firstCatalogItem.size : payload.pantsSize,
         hoodieSize: firstCatalogItem.item_type === 'hoodie' ? firstCatalogItem.size : payload.hoodieSize,
@@ -812,7 +820,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
         db.prepare('UPDATE renji_registrations SET email_sent = ? WHERE id = ?').run(emailResult.sent ? 1 : 0, result.id);
       }
       res.status(result.duplicate ? 200 : 201).json({ ok: true, registration_id: result.id, email: { sent: emailResult.sent },
-        product_name: payload.productName, color: payload.color, size: payload.size, quantity: payload.quantity,
+        product_name: payload.productName, color: payload.color, size: firstCatalogItem.size, quantity: payload.quantity,
         total: totalAmount,
         items: catalogItems });
     } catch (error) {
@@ -922,7 +930,10 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       const transaction = db.transaction(() => {
         for (const item of validItems) {
           if (item.product_id) {
-            validateCatalogPayload(db, establishmentId, { productId: item.product_id, selectionType: item.item_type });
+            const product = validateCatalogPayload(db, establishmentId, { productId: item.product_id, selectionType: item.item_type });
+            if (!renjiSizesForType(product.item_type).includes(item.size)) {
+              throw catalogError(`La talla ${item.size} no corresponde a ${product.name}.`, 400);
+            }
             moveCatalogStock(db, establishmentId, item.product_id, item.size, item.quantity, `Ingreso ${movementDate} ${notes}`);
             continue;
           }
