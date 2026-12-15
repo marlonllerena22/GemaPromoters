@@ -93,12 +93,14 @@ async function sendRenjiOrderConfirmationEmail(payload) {
   const quantity = catalogItems.length
     ? catalogItems.reduce((sum, item) => sum + Number(item.quantity || 1), 0)
     : Number(payload.quantity || 1);
+  const isSeparation = payload.registrationType === 'separation' || payload.registration_type === 'separation';
+  const deposit = toMoney(payload.depositAmount ?? payload.deposit_amount);
   const detailHtml = detail.split('\n').map((line) => `<div style="margin:6px 0">${escapeHtml(line)}</div>`).join('');
 
   await transporter.sendMail({
     from,
     to: payload.email,
-    subject: 'Confirmación de tu pedido RENJI',
+    subject: isSeparation ? 'Confirmación de tu separación RENJI' : 'Confirmación de tu pedido RENJI',
     text: `Hola ${payload.customerName},
 
 Recibimos tus datos para RENJI.
@@ -106,7 +108,7 @@ Recibimos tus datos para RENJI.
 Prendas:
 ${detail}
 Total de prendas: ${quantity}
-Referencia: ${payload.registrationId ? `Registro #${payload.registrationId}` : 'RENJI'}
+${isSeparation ? `Abono registrado: $${deposit.toFixed(2)} (pendiente de revisión)\n` : ''}Referencia: ${payload.registrationId ? `Registro #${payload.registrationId}` : 'RENJI'}
 
 Datos de envio:
 Nombre: ${payload.customerName}
@@ -126,6 +128,7 @@ Por favor revisa que todo este correcto. Si necesitas corregir algun dato, conta
           <p><strong>Prendas:</strong></p>
           ${detailHtml}
           <p><strong>Total de prendas:</strong> ${quantity}</p>
+          ${isSeparation ? `<p><strong>Abono registrado:</strong> $${deposit.toFixed(2)} · pendiente de revisión</p>` : ''}
           ${payload.registrationId ? `<p><strong>Referencia:</strong> Registro #${payload.registrationId}</p>` : ''}
         </div>
         <div style="background:#111827;border:1px solid #273449;padding:16px;border-radius:12px">
@@ -161,6 +164,27 @@ function parseJsonArray(value) {
   } catch {
     return [];
   }
+}
+
+function readPaymentReceipt(body, { required = false } = {}) {
+  const data = cleanText(body.payment_receipt_data);
+  if (!data) {
+    if (required) throw catalogError('Sube el comprobante de tu abono para registrar la separación.', 400);
+    return { data: '', name: '', mime: '', hash: '' };
+  }
+  const match = data.match(/^data:(image\/(?:jpeg|png|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/);
+  if (!match) throw catalogError('El comprobante debe ser una imagen JPG, PNG, WEBP o un archivo PDF.', 400);
+  const bytes = Buffer.from(match[2], 'base64');
+  if (bytes.length < 100 || bytes.length > 5 * 1024 * 1024) {
+    throw catalogError('El comprobante debe pesar entre 100 bytes y 5 MB.', 400);
+  }
+  const originalName = cleanText(body.payment_receipt_name).replace(/[^a-zA-Z0-9._ -]/g, '').slice(0, 120);
+  return {
+    data,
+    name: originalName || `comprobante.${match[1] === 'application/pdf' ? 'pdf' : match[1].split('/')[1].replace('jpeg', 'jpg')}`,
+    mime: match[1],
+    hash: createHash('sha256').update(bytes).digest('hex')
+  };
 }
 
 function catalogItemsFromPayload(payload) {
@@ -248,8 +272,10 @@ function formatOrder(row) {
 function formatRegistration(row) {
   const hoodieSize = row.hoodie_size || row.size;
   const pantsSize = row.pants_size || row.size;
+  const { payment_receipt_data: _receiptData, ...safeRow } = row;
   return {
-    ...row,
+    ...safeRow,
+    has_payment_receipt: Boolean(_receiptData),
     catalog_items: parseJsonArray(row.catalog_items_json),
     hoodie_size: hoodieSize,
     pants_size: pantsSize,
@@ -773,6 +799,9 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       });
       const catalogItems = readPublicCatalogItems(db, establishment.id, req.body, payload);
       const firstCatalogItem = catalogItems[0];
+      const paymentReceipt = readPaymentReceipt(req.body, {
+        required: isSeparation && catalogItems.some((item) => item.product_id === 'hoodie-itadori')
+      });
       Object.assign(payload, {
         catalogItems,
         productId: firstCatalogItem.product_id,
@@ -790,7 +819,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       const totalAmount = toMoney(catalogItems.reduce((sum, item) => sum + Number(item.line_total || 0), 0));
       const requestKey = cleanText(req.body.request_key);
       if (!/^[a-zA-Z0-9-]{16,80}$/.test(requestKey)) throw catalogError('Actualiza la página e intenta enviar tu pedido nuevamente.', 400);
-      const requestHash = createHash('sha256').update(JSON.stringify(payload)).digest('hex');
+      const requestHash = createHash('sha256').update(JSON.stringify({ payload, payment_receipt_hash: paymentReceipt.hash })).digest('hex');
       const result = db.transaction(() => {
         const previous = db.prepare('SELECT * FROM renji_registrations WHERE establishment_id = ? AND request_key = ?').get(establishment.id, requestKey);
         if (previous) {
@@ -805,13 +834,16 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
           (establishment_id, customer_name, customer_cedula, customer_email, customer_city, customer_address, customer_phone,
            customer_instagram, purchase_channel, selection_type, size, hoodie_size, pants_size, quantity, registration_type,
            deposit_amount, notes, product_id, product_name, color, stock_reserved, request_key, request_hash, catalog_items_json,
-           payment_status, sales_origin, total_amount)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`)
+           payment_status, sales_origin, total_amount, payment_receipt_data, payment_receipt_name, payment_receipt_mime)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
           .run(establishment.id, payload.customerName, payload.cedula, payload.email, payload.city, payload.address,
             payload.phone, payload.instagram, payload.purchaseChannel, payload.selectionType, payload.size, payload.hoodieSize,
             payload.pantsSize, payload.quantity, payload.registrationType, payload.depositAmount, payload.notes,
             payload.productId, payload.productName, payload.color, requestKey, requestHash, JSON.stringify(catalogItems),
-            payload.paymentStatus, isWhatsApp ? 'whatsapp' : 'web', totalAmount);
+            payload.paymentStatus, isWhatsApp ? 'whatsapp' : 'web', totalAmount,
+            paymentReceipt.data || null, paymentReceipt.name || null, paymentReceipt.mime || null);
+        if (paymentReceipt.data) db.prepare("UPDATE renji_registrations SET payment_receipt_uploaded_at = datetime('now', 'localtime') WHERE id = ?")
+          .run(inserted.lastInsertRowid);
         return { id: Number(inserted.lastInsertRowid), duplicate: false };
       })();
       let emailResult = { sent: result.emailSent || false };
@@ -821,7 +853,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       }
       res.status(result.duplicate ? 200 : 201).json({ ok: true, registration_id: result.id, email: { sent: emailResult.sent },
         product_name: payload.productName, color: payload.color, size: firstCatalogItem.size, quantity: payload.quantity,
-        total: totalAmount,
+        total: totalAmount, deposit_amount: payload.depositAmount,
         items: catalogItems });
     } catch (error) {
       res.status(error.status || 500).json({ message: error.message || 'No se pudo registrar tu pedido' });
@@ -830,6 +862,25 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
   app.post('/api/renji/public-registrations', registerPublicOrder('paid'));
   app.post('/api/renji/public-separations', registerPublicOrder('separation'));
   app.post('/api/renji/public-orders', registerPublicOrder('whatsapp'));
+
+  app.get('/api/renji/registrations/:id/payment-receipt', requireAdmin, (req, res) => {
+    try {
+      const establishmentId = getRequestEstablishmentId(req);
+      assertRenjiBusiness(db, establishmentId);
+      const receipt = db.prepare(`SELECT payment_receipt_data, payment_receipt_name, payment_receipt_mime
+        FROM renji_registrations WHERE id = ? AND establishment_id = ?`).get(req.params.id, establishmentId);
+      if (!receipt?.payment_receipt_data) throw catalogError('Este registro no tiene comprobante adjunto.', 404);
+      const match = receipt.payment_receipt_data.match(/^data:([^;]+);base64,([A-Za-z0-9+/=]+)$/);
+      if (!match || match[1] !== receipt.payment_receipt_mime) throw catalogError('El comprobante guardado no es válido.', 409);
+      const filename = String(receipt.payment_receipt_name || 'comprobante').replace(/["\r\n]/g, '');
+      res.set('Content-Type', receipt.payment_receipt_mime);
+      res.set('Content-Disposition', `attachment; filename="${filename}"`);
+      res.set('Cache-Control', 'private, no-store');
+      res.send(Buffer.from(match[2], 'base64'));
+    } catch (error) {
+      res.status(error.status || 500).json({ message: error.message || 'No se pudo descargar el comprobante' });
+    }
+  });
 
   app.post('/api/renji/payments/payphone/prepare', async (req, res) => {
     try {

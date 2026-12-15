@@ -939,6 +939,10 @@ function App() {
     return <RenjiPublicRegistration mode="separation" />;
   }
 
+  if (publicPathname === '/renji/itadori' || publicPathname === '/renji-separar-itadori') {
+    return <RenjiPublicRegistration mode="itadori-separation" />;
+  }
+
   if (window.location.pathname === '/asistencia-locales' || window.location.pathname === '/asistencia') {
     return <LocalAttendancePage />;
   }

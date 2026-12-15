@@ -132,6 +132,15 @@
 .renji-customer-grid { padding: 0; border: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 15px; }
 .renji-customer-grid label { color: #b5bab1; display: grid; gap: 7px; font-size: 12px; font-weight: 700; }
 .renji-customer-grid input,.renji-customer-grid select { width: 100%; min-height: 49px; box-sizing: border-box; border: 1px solid #ffffff1f; border-radius: 8px; padding: 0 13px; color: white; background: #090b09; font-size: 16px; }
+.renji-proof-upload { position: relative; }
+.renji-proof-upload > input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.renji-proof-upload > div { min-height: 72px; padding: 14px 17px; border: 1px dashed #f2c94c88; border-radius: 10px; display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 12px; align-items: center; color: #fff; background: #f2c94c0b; cursor: pointer; }
+.renji-proof-upload > div svg { grid-row: 1/3; color: #f2c94c; }
+.renji-proof-upload > div small { color: #92988f; }
+.renji-store-hero.itadori { background: radial-gradient(circle at 76% 35%,#6e182d 0,transparent 42%),linear-gradient(140deg,#16151c,#070708); }
+.renji-store-hero.itadori > div > span { color: #df9aab; }
+.renji-store-hero.itadori a { color: #fff; background: #8e263e; }
+.renji-store-hero.itadori img { max-height: 690px; object-fit: cover; object-position: center; }
 .renji-checkout-actions { padding: 10px clamp(32px,5vw,64px) 70px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
 .renji-checkout-actions button { min-height: 56px; display: flex; justify-content: center; align-items: center; gap: 9px; border-radius: 9px; font-size: 15px; font-weight: 900; }
 .renji-whatsapp-checkout { color: white; background: #24844c; border: 0; }

@@ -64,6 +64,10 @@ test('RENJI photo catalog reserves exact variants, survives retries, and preserv
     assert.equal(hoodie.price, 38.99);
     assert.equal(hoodie.compare_at_price, 45.99);
     assert.deepEqual(hoodie.sizes.map((item) => item.quantity), [2, 6, 6, 4]);
+    const itadori = catalog.body.products.find((item) => item.id === 'hoodie-itadori');
+    assert.equal(itadori.name, 'HOODIE ITADORI');
+    assert.equal(itadori.launch_id, 'lanzamiento-4-hoodie-itadori');
+    assert.deepEqual(itadori.sizes.map((item) => item.quantity), [3, 8, 8, 3]);
     assert.equal(catalog.body.checkout.payphone_configured, false);
     assert.equal((await request('/public-registrations', 'POST', payload({ product_id: '', selection_type: 'set' }))).status, 409);
     assert.equal((await request('/orders', 'POST', payload({ product_id: '', selection_type: 'set' }))).status, 409);
@@ -157,7 +161,7 @@ test('RENJI photo catalog reserves exact variants, survives retries, and preserv
     assert.equal(sale.body.orders[0].launch_id, 'lanzamiento-2-pantalones');
     assert.ok(sale.body.launches.some((launch) => launch.id === 'lanzamiento-1-sukuna'));
     assert.ok(sale.body.launches.some((launch) => launch.id === 'lanzamiento-2-pantalones'));
-    assert.equal(sale.body.catalog.length, 3);
+    assert.equal(sale.body.catalog.length, 4);
     assert.deepEqual(db.prepare('SELECT * FROM renji_stock WHERE establishment_id = ?').all(business.id), legacyBefore);
     assert.equal((await request('/stock', 'POST', { items: [] }, '')).status, 401);
   });
@@ -204,5 +208,34 @@ test('RENJI photo catalog reserves exact variants, survives retries, and preserv
     assert.equal(saved.payment_status, 'pending');
     assert.equal(saved.sales_origin, 'whatsapp');
     assert.equal(saved.total_amount, 77.98);
+  });
+
+  await t.test('HOODIE ITADORI separation requires and protects its payment receipt', async () => {
+    const body = payload({
+      product_id: 'hoodie-itadori', selection_type: 'hoodie', size: 'S', hoodie_size: 'S',
+      pants_size: undefined, deposit_amount: 12.5,
+      items: [{ product_id: 'hoodie-itadori', item_type: 'hoodie', size: 'S', quantity: 1 }]
+    });
+    assert.equal((await request('/public-separations', 'POST', body)).status, 400);
+    assert.equal(stock('hoodie-itadori', 'S'), 3);
+    const proof = `data:image/jpeg;base64,${Buffer.alloc(200, 1).toString('base64')}`;
+    const saved = await request('/public-separations', 'POST', {
+      ...body, payment_receipt_data: proof, payment_receipt_name: 'abono-itadori.jpg', payment_receipt_mime: 'image/jpeg'
+    });
+    assert.equal(saved.status, 201);
+    assert.equal(saved.body.deposit_amount, 12.5);
+    assert.equal(stock('hoodie-itadori', 'S'), 2);
+    const overview = await request('/overview');
+    const pending = overview.body.registrations.find((row) => row.id === saved.body.registration_id);
+    assert.equal(pending.has_payment_receipt, true);
+    assert.equal(pending.payment_receipt_data, undefined);
+    const receiptResponse = await fetch(`${base}/registrations/${saved.body.registration_id}/payment-receipt`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(receiptResponse.status, 200);
+    assert.equal(receiptResponse.headers.get('content-type'), 'image/jpeg');
+    assert.equal((await receiptResponse.arrayBuffer()).byteLength, 200);
+    assert.equal((await request(`/registrations/${saved.body.registration_id}`, 'DELETE')).status, 200);
+    assert.equal(stock('hoodie-itadori', 'S'), 3);
   });
 });

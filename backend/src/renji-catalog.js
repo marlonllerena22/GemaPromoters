@@ -1,7 +1,8 @@
 const products = [
   { id: 'baggy-negro', name: 'Pantalón baggy', color: 'Negro', image: '/renji/pantalon-negro.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 20, stock: { 30: 1, 32: 4, 34: 4, 36: 2 } },
   { id: 'baggy-gris', name: 'Pantalón baggy', color: 'Gris', image: '/renji/pantalon-gris.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 21, stock: { 30: 0, 32: 1, 34: 1, 36: 1 } },
-  { id: 'hoodie-toros-negros', name: 'Hoodie Toros Negros', color: 'Negro', image: '/renji/hoodie-toros-negros.png', launchId: 'lanzamiento-3-hoodie-toros-negros', launchName: 'Lanzamiento 3 · Hoodie Toros Negros', itemType: 'hoodie', description: 'Hoodie negro de edición especial con detalles bordados.', price: 38.99, compareAtPrice: 45.99, featured: 1, sortOrder: 1, stock: { S: 2, M: 6, L: 6, XL: 4 } }
+  { id: 'hoodie-toros-negros', name: 'Hoodie Toros Negros', color: 'Negro', image: '/renji/hoodie-toros-negros.png', launchId: 'lanzamiento-3-hoodie-toros-negros', launchName: 'Lanzamiento 3 · Hoodie Toros Negros', itemType: 'hoodie', description: 'Hoodie negro de edición especial con detalles bordados.', price: 38.99, compareAtPrice: 45.99, featured: 1, sortOrder: 1, stock: { S: 2, M: 6, L: 6, XL: 4 } },
+  { id: 'hoodie-itadori', name: 'HOODIE ITADORI', color: 'Negro y vino', image: '/renji/hoodie-itadori-frente.jpg', launchId: 'lanzamiento-4-hoodie-itadori', launchName: 'Lanzamiento 4 · HOODIE ITADORI', itemType: 'hoodie', description: 'Hoodie oversize negro con capucha vino y detalles inspirados en Itadori.', featured: 1, sortOrder: 2, stock: { S: 3, M: 8, L: 8, XL: 3 } }
 ];
 
 export const RENJI_SIZES_BY_ITEM_TYPE = {
@@ -100,6 +101,10 @@ export function initRenjiCatalog(db) {
   add('renji_registrations', 'total_amount', 'REAL NOT NULL DEFAULT 0');
   add('renji_registrations', 'payphone_provider_reference', 'TEXT');
   add('renji_registrations', 'paid_at', 'TEXT');
+  add('renji_registrations', 'payment_receipt_data', 'TEXT');
+  add('renji_registrations', 'payment_receipt_name', 'TEXT');
+  add('renji_registrations', 'payment_receipt_mime', 'TEXT');
+  add('renji_registrations', 'payment_receipt_uploaded_at', 'TEXT');
   add('renji_catalog_products', 'launch_id', "TEXT NOT NULL DEFAULT 'lanzamiento-2-pantalones'");
   add('renji_catalog_products', 'launch_name', "TEXT NOT NULL DEFAULT 'Lanzamiento 2 · Pantalones baggy'");
   add('renji_catalog_products', 'item_type', "TEXT NOT NULL DEFAULT 'pants'");
