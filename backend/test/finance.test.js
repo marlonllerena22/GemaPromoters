@@ -12,6 +12,7 @@ import {
   validDay,
 } from "../src/finance-db.js";
 import { registerFinanceRoutes } from "../src/finance-routes.js";
+import {extendRememberedSessions,REMEMBERED_SESSION_EXPIRY,SESSION_COOKIE_MS} from '../src/finance-session-policy.js';
 import {passwordChangePolicy} from '../src/finance-password-policy.js';
 import { importSale, csvExport } from "../src/finance-service.js";
 import { encryptDocument, decryptDocument } from "../src/finance-ai.js";
@@ -2012,10 +2013,48 @@ test('financial conversation is restricted to the four responsible people',async
 test('remembered devices survive inactivity while ordinary sessions still expire',async t=>{
  const f=await fixture(t);await f.login();
  f.db.prepare('UPDATE finance_sessions SET last_seen=?').run(Date.now()-3600000);assert.equal((await f.req('/snapshot')).status,401);
- await f.login();const remembered=await f.raw('/remember-device','owner',{remember:true});assert.equal(remembered.status,200);assert.match(remembered.headers.get('set-cookie'),/Max-Age=2592000/);assert.match(remembered.headers.get('set-cookie'),/HttpOnly/);
+ await f.login();const remembered=await f.raw('/remember-device','owner',{remember:true});assert.equal(remembered.status,200);assert.match(remembered.headers.get('set-cookie'),new RegExp('Max-Age='+SESSION_COOKIE_MS/1000));assert.match(remembered.headers.get('set-cookie'),/HttpOnly/);
  f.db.prepare('UPDATE finance_sessions SET last_seen=?').run(Date.now()-3600000);assert.equal((await f.req('/snapshot')).status,200);
  assert.equal((await f.req('/session')).body.remember_device,true);
  await f.req('/remember-device','owner',{remember:false});f.db.prepare('UPDATE finance_sessions SET last_seen=?').run(Date.now()-3600000);assert.equal((await f.req('/snapshot')).status,401);
+});
+
+test('remembered sessions renew cookies beyond a year and logout revokes bank readers',async t=>{
+ const f=await fixture(t);
+ const login=await f.raw('/login','owner',{username:'owner',password,remember:true});assert.equal(login.status,200);
+ const cookie=login.headers.get('set-cookie').split(';')[0],headers={Cookie:cookie};
+ const stored=f.db.prepare('SELECT * FROM finance_sessions').get();assert.equal(stored.expires_at,REMEMBERED_SESSION_EXPIRY);
+ f.db.prepare('UPDATE finance_sessions SET created_at=?,last_seen=?').run(Date.now()-400*86400000,Date.now()-400*86400000);
+ for(const path of ['/session','/snapshot']){
+  const r=await f.raw(path,'nobody',undefined,'GET',headers);assert.equal(r.status,200);
+  assert.match(r.headers.get('set-cookie'),/Max-Age=31536000/);
+  assert.match(r.headers.get('set-cookie'),/HttpOnly/);assert.match(r.headers.get('set-cookie'),/SameSite=Strict/);
+ }
+ const pair=await f.req('/bank-notification-devices','nobody',{client_id:crypto.randomUUID(),apps:[{package_name:'test.deuna.app',bank:'Deuna',automatic:false}]},'POST',headers);
+ assert.equal(pair.status,200);assert.equal(pair.body.expires_at,REMEMBERED_SESSION_EXPIRY);
+ const events={events:[{id:'remember-reader-event',package_name:'test.deuna.app',posted_at:new Date().toISOString(),title:'Deuna',text:'Recibiste $25. Referencia 12345678'}]},deviceHeaders={'x-gema-bank-device':pair.body.token};
+ assert.equal((await f.req('/android-bank-events','nobody',events,'POST',deviceHeaders)).status,200);
+ const logout=await f.raw('/logout','nobody',{},'POST',headers);assert.equal(logout.status,200);assert.match(logout.headers.get('set-cookie'),/Expires=Thu, 01 Jan 1970/);
+ assert.equal((await f.req('/snapshot','nobody',undefined,'GET',headers)).status,401);
+ assert.equal((await f.req('/android-bank-events','nobody',events,'POST',deviceHeaders)).status,401);
+});
+
+test('remember migration preserves live access without reviving expired or revoked sessions and readers',async t=>{
+ const f=await fixture(t);await f.login();const now=Date.now();
+ const original=f.db.prepare('SELECT * FROM finance_sessions').get();
+ f.db.prepare('UPDATE finance_sessions SET remembered=1,expires_at=?').run(now+86400000);
+ const insert=f.db.prepare('INSERT INTO finance_sessions(token_hash,member_id,created_at,last_seen,remembered,expires_at) VALUES (?,?,?,?,?,?)');
+ for(const [key,remember,expiry] of [['expired',1,now-1],['ordinary',0,now+3600000]])insert.run(key,original.member_id,now,now,remember,expiry);
+ const device=f.db.prepare('INSERT INTO finance_notification_devices(id,client_id,member_id,session_hash,token_hash,created_at,expires_at,revoked) VALUES (?,?,?,?,?,?,?,?)');
+ for(const [key,hash,expiry,revoked] of [['live',original.token_hash,now+1000,0],['revoked',original.token_hash,now+1000,1],['expired',original.token_hash,now-1,0],['oldsession','expired',now+1000,0],['missing','deleted',now+1000,0]])device.run(key,key,original.member_id,hash,key,new Date(now).toISOString(),expiry,revoked);
+ assert.equal(extendRememberedSessions(f.db,now),1);assert.equal(extendRememberedSessions(f.db,now),0);
+ assert.equal(f.db.prepare('SELECT expires_at FROM finance_sessions WHERE token_hash=?').get(original.token_hash).expires_at,REMEMBERED_SESSION_EXPIRY);
+ assert.equal(f.db.prepare("SELECT expires_at FROM finance_sessions WHERE token_hash='expired'").get().expires_at,now-1);
+ assert.equal(f.db.prepare("SELECT expires_at FROM finance_sessions WHERE token_hash='ordinary'").get().expires_at,now+3600000);
+ for(const row of f.db.prepare('SELECT * FROM finance_notification_devices').all())assert.equal(row.expires_at===REMEMBERED_SESSION_EXPIRY,row.id==='live');
+ assert.equal((await f.req('/remember-device','owner',{remember:false})).status,200);
+ const shortened=f.db.prepare('SELECT expires_at FROM finance_sessions WHERE token_hash=?').get(original.token_hash).expires_at;
+ assert.ok(shortened<=Date.now()+12*3600000);assert.ok(shortened>now+11*3600000);
 });
 
 test('team password requirement begins exactly at 09:00 Ecuador and exempts the owner',t=>{
@@ -2028,7 +2067,8 @@ test('team password requirement begins exactly at 09:00 Ecuador and exempts the 
 test('a due password change blocks existing sessions until a personal change and revokes other sessions',async t=>{
  const previous=process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT;t.after(()=>{if(previous===undefined)delete process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT;else process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT=previous;});
  process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT=new Date(Date.now()+60000).toISOString();const f=await fixture(t);await f.login();await f.login('reader');assert.equal((await f.req('/snapshot','reader')).status,200);
- const other=await f.raw('/login','reader',{username:'reader',password}),otherCookie=other.headers.get('set-cookie').split(';')[0];
+ await f.req('/remember-device','reader',{remember:true});
+ const other=await f.raw('/login','reader',{username:'reader',password,remember:true}),otherCookie=other.headers.get('set-cookie').split(';')[0];
  process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT=new Date(Date.now()-1000).toISOString();
  const blocked=await f.req('/snapshot','reader');assert.equal(blocked.status,403);assert.equal(blocked.body.code,'PASSWORD_CHANGE_REQUIRED');assert.equal(blocked.body.user.username,'reader');assert.equal((await f.req('/snapshot')).status,200);
  assert.equal((await f.req('/session','reader')).body.user.password_change_required,true);assert.equal((await f.req('/security','reader')).status,200);

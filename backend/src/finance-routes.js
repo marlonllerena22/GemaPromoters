@@ -27,6 +27,7 @@ import {createBankMailCorroborator} from './finance-bank-mail-corroboration.js';
 import { assistantFilters, sourcedAnswer } from "./finance-assistant.js";
 import { canUseFinanceAssistant } from "../../shared/finance-workflow.mjs";
 import crypto from "node:crypto";
+import {sessionLifetime,extendRememberedSessions,extendSessionReader,SESSION_COOKIE_MS} from './finance-session-policy.js';
 import { registerFundingRoutes } from "./finance-funding.js";
 import { registerLoanRoutes } from "./finance-loans.js";
 import { registerGmailPublic, registerGmailRoutes,syncGmail } from "./finance-gmail.js";
@@ -166,26 +167,25 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
     sameSite: "strict",
     secure: process.env.NODE_ENV === "production",
     path: "/api/finance",
-    maxAge: 12 * 60 * 60 * 1000,
   };
   const startSession = (res, member, { remember = false } = {}) => {
     const token = crypto.randomBytes(32).toString("hex");
     const now = Date.now(),
-      duration = (remember ? 30 * 24 : 12) * 60 * 60 * 1000;
+      lifetime = sessionLifetime(remember, now);
     db.prepare("DELETE FROM finance_sessions WHERE expires_at<?").run(now);
     db.prepare(
       "INSERT INTO finance_sessions (token_hash,member_id,expires_at,created_at,last_seen,remembered) VALUES (?,?,?,?,?,?)",
     ).run(
       hashToken(token),
       member.id,
-      now + duration,
+      lifetime.expiresAt,
       now,
       now,
       remember ? 1 : 0,
     );
     res.cookie("gema_finance_session", token, {
       ...cookieOptions,
-      maxAge: duration,
+      maxAge: lifetime.cookieMaxAge,
     });
     return effectiveMember(db,member);
   };
@@ -232,6 +232,9 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
             `SELECT m.*,s.remembered FROM finance_members m JOIN finance_sessions s ON s.member_id=m.id WHERE s.token_hash=? AND s.expires_at>? AND m.active=1`,
           )
           .get(hashToken(token), Date.now());
+      if (member?.remembered) res.cookie("gema_finance_session", token, {
+        ...cookieOptions, maxAge: SESSION_COOKIE_MS,
+      });
       res.json({
         user: member ? effectiveMember(db,member) : null,
         remember_device: Boolean(member?.remembered),
@@ -328,6 +331,7 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
   registerGmailPublic(app, db, { route });
   const requestMailCorroboration=createBankMailCorroborator(db,{syncMail:()=>syncGmail(db),matchNotifications:()=>reprocessBankNotifications(db)});
   registerNotificationPublic(app, db, { route,requestMailCorroboration });
+  extendRememberedSessions(db);
   app.use(
     "/api/finance",
     route((req, res, next) => {
@@ -343,6 +347,8 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
       // Signed server-to-server deliveries use their own authentication below.
       if (req.path === "/integrations/alfabusiness") return next();
       if (!member) fail("Inicia sesión para continuar", 401);
+      if (member.remembered && !["/logout", "/remember-device"].includes(req.path))
+        res.cookie("gema_finance_session", token, {...cookieOptions, maxAge: SESSION_COOKIE_MS});
       if (
         !member.remembered &&
         Date.now() - member.last_seen > 30 * 60 * 1000
@@ -381,19 +387,20 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
         fail("Indica si quieres recordar este dispositivo");
       const token = sessionToken(req),
         remember = req.body.remember,
-        duration = (remember ? 30 * 24 : 12) * 60 * 60 * 1000;
+        lifetime = sessionLifetime(remember);
       db.prepare(
         "UPDATE finance_sessions SET remembered=?,expires_at=?,last_seen=? WHERE token_hash=? AND member_id=?",
       ).run(
         remember ? 1 : 0,
-        Date.now() + duration,
+        lifetime.expiresAt,
         Date.now(),
         hashToken(token),
         req.financeUser.id,
       );
+      if (remember) extendSessionReader(db, hashToken(token), req.financeUser.id);
       res.cookie("gema_finance_session", token, {
         ...cookieOptions,
-        maxAge: duration,
+        maxAge: lifetime.cookieMaxAge,
       });
       audit(
         db,

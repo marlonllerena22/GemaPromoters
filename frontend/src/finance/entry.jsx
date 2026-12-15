@@ -422,7 +422,7 @@ function Login({ session, onLogin }) {
               />
               <span>
                 Recordar este dispositivo
-                <small>Mantener mi sesión durante 30 días</small>
+                <small>Sin cierre automático por tiempo</small>
               </span>
             </label>
             {error && (
