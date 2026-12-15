@@ -1,6 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import {gunzipSync} from 'node:zlib';
+import {reviewVoucherMail} from '../src/finance-voucher-review.js';
 import express from 'express';
 import Database from 'better-sqlite3';
 import {initFinanceDb} from '../src/finance-db.js';
@@ -10,6 +12,21 @@ import {syncVoucherMail,voucherMailStatus} from '../src/finance-voucher-mail.js'
 process.env.NODE_ENV='test';process.env.FINANCE_DOCUMENT_KEY='voucher-mail-test-key-32-characters-fixture';
 const key='sebastians-bosque',email='sebastiansbosque@gmail.com';
 function fixture(t){const db=new Database(':memory:');initFinanceDb(db);t.after(()=>db.close());return db;}
+test('voucher diagnosis exports encrypted bounded evidence once without financial mutations',async t=>{
+ const db=fixture(t),logs=[];
+ db.prepare('INSERT INTO finance_voucher_mail VALUES (?,?,?,?,?)').run(key,'review-fixture','2026-12-15T12:00:00Z',encryptDocument(Buffer.from(JSON.stringify({subject:'Private voucher'}))),'2026-12-15T12:00:00Z');
+ db.prepare('INSERT INTO finance_voucher_attachments(mailbox,message_id,part_id,sha256,encrypted) VALUES (?,?,?,?,?)').run(key,'review-fixture','1','hash',encryptDocument(Buffer.from(JSON.stringify({name:'voucher.pdf',data:Buffer.from('%PDF fixture').toString('base64')}))));
+ const job={id:crypto.randomUUID(),mailbox:key,samples:true,expires_at:new Date(Date.now()+60000).toISOString()};
+ const options={extractText:async()=> 'VENTA DIFERIDA 3 MESES USD 188.00',emit:s=>logs.push(s)};
+ assert.equal((await reviewVoucherMail(db,job,options)).pdfs,1);
+ assert.equal(logs.some(x=>x.includes('VENTA')||x.includes('Private voucher')),false);
+ const result=JSON.parse(gunzipSync(decryptDocument(Buffer.from(logs.map(x=>x.split('|')[3]).join(''),'base64'))));
+ assert.equal(result.files[0].text,'VENTA DIFERIDA 3 MESES USD 188.00');assert.ok(result.files[0].base64);
+ assert.equal(await reviewVoucherMail(db,job,options),null);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_bank_transactions').get().n,0);
+ assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_sales').get().n,0);
+ await assert.rejects(reviewVoucherMail(db,{...job,id:crypto.randomUUID(),expires_at:'2000-01-01'},options),/expired/);
+});
 function token(db,id='gmail:sebastians-bosque',address=email){db.prepare('INSERT OR REPLACE INTO finance_mail_oauth VALUES (?,?,?)').run(id,encryptDocument(Buffer.from(JSON.stringify({email:address,refresh_token:'test-refresh-'+id}))),new Date().toISOString());}
 test('voucher sync encrypts PDF and mail, is idempotent and cannot change bank or sales ledgers',async t=>{
  const db=fixture(t);token(db);token(db,'gmail','owner@example.com');const old=db.prepare("SELECT encrypted FROM finance_mail_oauth WHERE id='gmail'").get().encrypted;

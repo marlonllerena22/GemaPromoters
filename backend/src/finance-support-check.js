@@ -6,6 +6,7 @@ import { retailReport,validateRetailDetails } from "./finance-retail.js";
 import {requestDestinationBank} from './finance-transfer-fees.js';
 import {diagnoseAssistantPhoto} from './finance-ai-support.js';
 import {reviewFinanceAutomation} from './finance-automation-review.js';
+import {reviewVoucherMail} from './finance-voucher-review.js';
 
 // Operator-only, read-only support check. Requires a short-lived encrypted job
 // in the hosting secret store; it exposes no route and logs no plaintext data.
@@ -13,7 +14,8 @@ export function financeSupportCheck(db, payload = process.env.FINANCE_SUPPORT_CH
   if (!payload) return null;
   try {
     const job = JSON.parse(decryptDocument(Buffer.from(payload, "base64")).toString());
-    if (!["conversation-and-push-v1","retail-commissions-v1","request-payments-v1","payphone-reconciliation-v1","assistant-photo-v1","checking-balance-v1","automation-review-v1"].includes(job.kind) || !/^[a-f0-9-]{36}$/.test(job.id) || !Number.isFinite(Date.parse(job.expires_at)) || Date.parse(job.expires_at)<Date.now() || Date.parse(job.expires_at)>Date.now()+2*3600000) throw new Error("invalid support job");
+    if (!["conversation-and-push-v1","retail-commissions-v1","request-payments-v1","payphone-reconciliation-v1","assistant-photo-v1","checking-balance-v1","automation-review-v1","voucher-review-v1"].includes(job.kind) || !/^[a-f0-9-]{36}$/.test(job.id) || !Number.isFinite(Date.parse(job.expires_at)) || Date.parse(job.expires_at)<Date.now() || Date.parse(job.expires_at)>Date.now()+2*3600000) throw new Error("invalid support job");
+    if(job.kind==='voucher-review-v1')return reviewVoucherMail(db,job).catch(()=>{console.warn('[finance] Voucher review failed');return {completed:false};});
     if(job.kind==='automation-review-v1')return reviewFinanceAutomation(db,job).catch(()=>{console.warn('[finance] Automation review failed');return {completed:false};});
     if(job.kind==='checking-balance-v1'){
       const key=`support-check:${job.id}:checking-balance-v1`;if(privateSetting(db,key))return null;
