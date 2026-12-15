@@ -54,6 +54,7 @@ import {
 } from "lucide-react";
 import { useFinance } from "./context.jsx";
 import { CustodyFunds, GmailPanel, IncomingNotices } from "./operations.jsx";
+import {VoucherMailPanel} from './voucher-mail.jsx';
 import { SettlementFunds } from "./settlements.jsx";
 import {
   amount,
@@ -1944,6 +1945,7 @@ export function Integrations() {
         description="Estado real de las integraciones y de su última actualización."
       />
       <GmailPanel />
+      <VoucherMailPanel />
       <BankNotificationsPanel />
       <div className="gf-integrations-grid">
         {sources.map((s) => {

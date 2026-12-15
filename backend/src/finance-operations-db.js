@@ -79,6 +79,8 @@ export function initFinanceOperationsDb(db) {
     CREATE TABLE IF NOT EXISTS finance_funding_alerts (id TEXT PRIMARY KEY,kind TEXT NOT NULL,source_id TEXT NOT NULL,day TEXT NOT NULL,push_day TEXT NOT NULL DEFAULT '',resolved_at TEXT);
     CREATE TABLE IF NOT EXISTS finance_mail_oauth (id TEXT PRIMARY KEY,encrypted BLOB NOT NULL,updated_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS finance_oauth_states (hash TEXT PRIMARY KEY,member_id INTEGER NOT NULL,verifier BLOB NOT NULL,expires_at INTEGER NOT NULL);
+    CREATE TABLE IF NOT EXISTS finance_voucher_mail (mailbox TEXT NOT NULL,message_id TEXT NOT NULL,received_at TEXT NOT NULL,encrypted BLOB NOT NULL,created_at TEXT NOT NULL,PRIMARY KEY(mailbox,message_id));
+    CREATE TABLE IF NOT EXISTS finance_voucher_attachments (id INTEGER PRIMARY KEY,mailbox TEXT NOT NULL,message_id TEXT NOT NULL,part_id TEXT NOT NULL,sha256 TEXT NOT NULL,encrypted BLOB NOT NULL,UNIQUE(mailbox,message_id,part_id),FOREIGN KEY(mailbox,message_id) REFERENCES finance_voucher_mail(mailbox,message_id));
   `);
   for (const table of ['finance_mail_messages','finance_incoming_notices'])
     if (!db.prepare(`PRAGMA table_info(${table})`).all().some(c=>c.name==='archived_at'))

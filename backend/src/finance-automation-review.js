@@ -23,7 +23,7 @@ export async function reviewFinanceAutomation(db,job){
   store_confirmations:db.prepare('SELECT * FROM finance_store_confirmations').all(),payments:db.prepare('SELECT id,request_id,movement_id,amount_cents,evidence_id,account_id,paid_day,reference,voided_at FROM finance_payments').all(),
   devices:db.prepare('SELECT id,member_id,apps_json,last_seen,expires_at,revoked FROM finance_notification_devices').all(),
   device_health:db.prepare('SELECT * FROM finance_notification_device_health').all(),
-  mail_status:{connected:Boolean(db.prepare('SELECT 1 FROM finance_mail_oauth LIMIT 1').get()),last_sync:privateSetting(db,'mail_last_sync'),error:privateSetting(db,'mail_sync_error')},
+  mail_status:{connected:Boolean(db.prepare("SELECT 1 FROM finance_mail_oauth WHERE id='gmail'").get()),last_sync:privateSetting(db,'mail_last_sync'),error:privateSetting(db,'mail_sync_error')},
   members:db.prepare('SELECT username,name,role,active,unit_ids FROM finance_members').all(),
  };
  const chunks=encryptDocument(gzipSync(Buffer.from(JSON.stringify(result)))).toString('base64').match(/.{1,3500}/g);

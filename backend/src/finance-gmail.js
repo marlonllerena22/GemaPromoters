@@ -1,4 +1,5 @@
 import {applyTransferFee} from './finance-transfer-fees.js';
+import {voucherMailbox,registerVoucherMailRoutes,syncVoucherMail} from './finance-voucher-mail.js';
 import {applyServiceFee,servicePaymentKind,serviceFeeEvidenceDescription} from './finance-service-fees.js';
 import {declaredIessBank} from './finance-service-payment-proof.js';
 import {matchIessPayments} from './finance-iess.js';
@@ -783,28 +784,33 @@ export function registerGmailPublic(app, db, { route }) {
       )
         fail("Acceso del propietario no disponible", 403);
       db.prepare("DELETE FROM finance_oauth_states WHERE hash=?").run(hash);
+      const rawVerifier=decryptDocument(saved.verifier).toString();
+      const context=rawVerifier.startsWith('{')?JSON.parse(rawVerifier):{verifier:rawVerifier};
+      const box=context.mailbox?voucherMailbox(context.mailbox):null;
+      const connectionId=box?.id||'gmail';
       const c = config(),
         token = await oauthToken({
           grant_type: "authorization_code",
           code: String(req.query.code),
           redirect_uri: c.redirect,
-          code_verifier: decryptDocument(saved.verifier).toString(),
+          code_verifier: context.verifier,
         }),
         profile = await gmail(token.access_token, "profile"),
-        expected = privateSetting(db, "mail_address") || c.email;
+        expected = box?.email || privateSetting(db, "mail_address") || c.email;
       if (profile.emailAddress.toLowerCase() !== String(expected).toLowerCase())
-        fail("Autoriza únicamente el correo bancario configurado", 403);
+        fail(box?'Selecciona '+box.email+' para conectar los vouchers de Sebastián’s':"Autoriza únicamente el correo bancario configurado", 403);
       const old = db
-          .prepare("SELECT encrypted FROM finance_mail_oauth WHERE id='gmail'")
-          .get(),
+          .prepare("SELECT encrypted FROM finance_mail_oauth WHERE id=?")
+          .get(connectionId),
         previous = old
           ? JSON.parse(decryptDocument(old.encrypted).toString())
           : {};
       if (!token.refresh_token && !previous.refresh_token)
         fail("Autoriza el acceso de lectura permanente en Google", 400);
       db.prepare(
-        "INSERT INTO finance_mail_oauth VALUES ('gmail',?,?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,updated_at=excluded.updated_at",
+        "INSERT INTO finance_mail_oauth VALUES (?,?,?) ON CONFLICT(id) DO UPDATE SET encrypted=excluded.encrypted,updated_at=excluded.updated_at",
       ).run(
+        connectionId,
         encryptDocument(
           Buffer.from(
             JSON.stringify({
@@ -820,16 +826,22 @@ export function registerGmailPublic(app, db, { route }) {
         String(saved.member_id),
         "mail.connected",
         "integration",
-        "gmail",
+        connectionId,
         null,
         { read_only: true },
       );
-      console.info("[finance] Gmail read-only connection authorized");
-      res.redirect("/finanzas/conexiones");
+      console.info('[finance] Gmail read-only connection authorized '+JSON.stringify({connection:connectionId}));
+      if(box){
+        putPrivateSetting(db,'voucher-mail:'+context.mailbox+':error',null);
+        putPrivateSetting(db,'voucher-mail:'+context.mailbox+':cursor',null);
+        queueMicrotask(()=>syncVoucherMail(db,context.mailbox,{oauthToken,gmail}).catch(()=>console.warn('[finance] Initial voucher sync needs attention')));
+      }
+      res.redirect('/finanzas/conexiones'+(box?'?correo='+encodeURIComponent(context.mailbox):''));
     }),
   );
 }
 export function registerGmailRoutes(app, db, { route, owner }) {
+  registerVoucherMailRoutes(app,db,{route,owner,oauthToken,gmail});
   app.post('/api/finance/mail/:id/archive',route((req,res)=>{owner(req);res.json(archiveBankNotice(db,req.financeUser,'mail',req.params.id));}));
   app.get(
     "/api/finance/mail",
@@ -850,6 +862,8 @@ export function registerGmailRoutes(app, db, { route, owner }) {
     route((req, res) => {
       owner(req);
       const c = config();
+      const mailbox=req.body?.mailbox||null;
+      const box=mailbox?voucherMailbox(mailbox):null;
       if (
         !c.client ||
         !c.secret ||
@@ -865,7 +879,7 @@ export function registerGmailRoutes(app, db, { route, owner }) {
       db.prepare("INSERT INTO finance_oauth_states VALUES (?,?,?,?)").run(
         crypto.createHash("sha256").update(state).digest("hex"),
         req.financeUser.id,
-        encryptDocument(Buffer.from(verifier)),
+        encryptDocument(Buffer.from(JSON.stringify({verifier,mailbox}))),
         Date.now() + 600000,
       );
       const url = new URL("https://accounts.google.com/o/oauth2/v2/auth");
@@ -875,8 +889,8 @@ export function registerGmailRoutes(app, db, { route, owner }) {
         response_type: "code",
         scope: "https://www.googleapis.com/auth/gmail.readonly",
         access_type: "offline",
-        prompt: "consent",
-        login_hint: privateSetting(db, "mail_address") || c.email || "",
+        prompt: "consent select_account",
+        login_hint: box?.email || privateSetting(db, "mail_address") || c.email || "",
         state,
         code_challenge: crypto
           .createHash("sha256")
