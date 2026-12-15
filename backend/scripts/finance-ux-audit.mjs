@@ -18,6 +18,10 @@ try{
  for(const [username] of profiles){const context=await browser.newContext({bypassCSP:true,viewport:{width:390,height:844},isMobile:true,hasTouch:true}),page=await context.newPage();page.setDefaultTimeout(8000);page.on('pageerror',e=>errors.push(username+':'+e.message));
   await context.request.post('http://127.0.0.1:4201/api/finance/login',{headers:{'X-Finance-Request':'1'},data:{username,password:'Fixture8'}});await page.goto('http://127.0.0.1:4201/finanzas/');await page.locator('.gf-main').waitFor();await inspect(page,username+'-home');
   if(username==='marlon')for(const route of ['cuentas','locales','cheques','pagos','conexiones','movimientos','gastos','ventas','reportes','cierres','espacios','tarjetas','prestamos','asistente','equipo','mi-acceso','configuracion']){await page.goto('http://127.0.0.1:4201/finanzas/'+route);await page.locator('.gf-main').waitFor();await inspect(page,username+'-'+route);}
+  if(username==='marlon'){
+   await page.goto('http://127.0.0.1:4201/finanzas/cuentas');await page.getByRole('button',{name:'Actualizar saldo',exact:true}).click();await page.getByRole('dialog').waitFor();await inspect(page,'marlon-balance-quick');await page.getByRole('button',{name:'Cerrar ventana',exact:true}).click();
+   await page.getByRole('navigation',{name:'Navegación móvil'}).getByRole('button',{name:'Registrar rápido',exact:true}).click();await page.getByRole('dialog').waitFor();await inspect(page,'marlon-register-menu');
+  }
   if(username==='normita'){await page.getByRole('navigation',{name:'Navegación móvil'}).getByRole('button',{name:'Pedir pago',exact:true}).click();await page.getByRole('dialog').waitFor();await inspect(page,'normita-request');}
   if(username==='belen'){await page.getByRole('button',{name:/Registrar gasto/}).click();await page.getByRole('dialog').waitFor();await inspect(page,'belen-expense');await page.getByRole('button',{name:'Cerrar ventana',exact:true}).click();await page.getByRole('button',{name:/Subir transferencia de cliente/}).click();await page.getByRole('dialog').waitFor();await inspect(page,'belen-receipt');}
   await context.close();

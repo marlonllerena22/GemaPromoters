@@ -24,6 +24,8 @@ import { useFinance } from "./context.jsx";
 import { QuickConversation } from "./conversation.jsx";
 import {hasNativeDictation,dictateNative} from './native-speech.js';
 import {ReceiptList,ReceiptComposer} from './receipts.jsx';
+import {AttendanceShortcut} from './staff-clock.jsx';
+import {RetailShortcut} from './retail-forms.jsx';
 import { RetailBrand, isStoreUser, IncomingNotices } from "./operations.jsx";
 import {
   businessNames,
@@ -70,14 +72,11 @@ export function CollaboratorHome() {
     );
   return (
     <div className="gf-collaborator-home">
-      {store && <RetailBrand />}
       <div className="gf-collaborator-heading">
-        <span className="gf-eyebrow">TU ESPACIO, SIN COMPLICACIONES</span>
+        <span className="gf-eyebrow">MI ESPACIO DE TRABAJO</span>
         <h1>Hola, {user.name.split(" ")[0]}.</h1>
         <p>
-          {store || user.username === "norma"
-            ? "Sube los depósitos de tus clientes en pocos pasos."
-            : "Pide una transferencia en pocos pasos."}
+          {user.username === 'morelia' ? 'Pagos, comprobantes y equipo de locales.' : 'Envía tus comprobantes y sigue tus solicitudes.'}
         </p>
         <span className="gf-assigned-business">
           {user.unit_ids.length
@@ -88,7 +87,6 @@ export function CollaboratorHome() {
             : user.business_ids.map((id) => businessNames[id]).join(" · ")}
         </span>
       </div>
-      <IncomingNotices />
       <div className="gf-simple-actions">
         {["norma","normita"].includes(user.username) && (
           <button onClick={() => open("quick", { mode: "receipt" })}>
@@ -145,6 +143,9 @@ export function CollaboratorHome() {
           </button>
         )}
       </div>
+      <IncomingNotices />
+      <div className="gf-overview-shortcuts"><RetailShortcut/><AttendanceShortcut/></div>
+      <details className="gf-profile-tools"><summary>Más herramientas</summary><div>
       {canUseFinanceAssistant(user) && (
         <button
           className="gf-collaborator-assistant"
@@ -158,9 +159,10 @@ export function CollaboratorHome() {
       {["norma","normita"].includes(user.username)&&<Button variant="secondary" icon={FileText} onClick={()=>open('quick',{mode:'request',request_kind:'iess',business_id:'producalza',space_id:'producalza-pagos'})}>Subir planilla IESS</Button>}
       {user.checks_manage&&<Button onClick={()=>navigate('cheques')}>Agregar / revisar cheques</Button>}
       {user.username==='morelia'&&<Button onClick={()=>navigate('cuentas')}>Cuentas de Liliana y MORE Local SUR</Button>}
+      </div></details>
       <ReceiptList/>
       <section className="gf-collaborator-spaces">
-        <h2>Mis espacios</h2>
+        <h2>Solicitudes por grupo</h2>
         <p>Solicitudes, pagos y comprobantes de tus grupos.</p>
         <SpaceTiles compact />
       </section>

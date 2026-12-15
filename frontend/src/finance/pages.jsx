@@ -91,7 +91,7 @@ import { WorkSummary, AssistantAvatar, PushEnrollment } from "./workflows.jsx";
 import {BankNotificationsPanel,BankNotificationsShortcut} from './bank-notifications.jsx';
 import {OwnerHome} from './home-action-center.jsx';
 
-export function Overview() {const {user}=useFinance();if(user.store_staff)return <StoreStaffHome/>;if(user.warehouse_only)return <WarehouseHome/>;if(user.role==='owner')return <OwnerHome/>;return <><div className="gf-overview-shortcuts"><AttendanceShortcut/><RetailShortcut/></div><OverviewContent/></>;}
+export function Overview() {const {user}=useFinance();if(user.store_staff)return <StoreStaffHome/>;if(user.warehouse_only)return <WarehouseHome/>;if(user.role==='owner')return <OwnerHome/>;return <><OverviewContent/>{user.work_view&&<div className="gf-overview-shortcuts"><AttendanceShortcut/><RetailShortcut/></div>}</>;}
 function OverviewContent() {
   const { data, user, open, navigate, selectMovement, filters } = useFinance();
   const s = data.summary;
@@ -527,13 +527,12 @@ export function Accounts() {
   );
   return (
     <div className="gf-account-page">
-      {user.role === "owner" && <TransferFees />}
-      <SettlementFunds />
       <SectionHead
         eyebrow="DÓNDE ESTÁ TU DINERO"
         title="Cuentas y fondos"
         description="Bancos, billeteras, efectivo y dinero bajo responsabilidad de terceros."
       >
+        {user.role === 'owner' && <Button icon={Wallet} onClick={() => open('quick-balance')}>Actualizar saldo</Button>}
         <BalanceReportButton/>
         {user.role === "owner" && (
           <details className="gf-account-tools">
@@ -562,10 +561,7 @@ export function Accounts() {
           </details>
         )}
       </SectionHead>
-      <LiquidityPlan />
-      <CardPaymentsPreview />
-      <AccountTiles custodyOnly />
-      {user.balances_visible&&<div className="gf-stats three">
+      {user.balances_visible&&<div className="gf-account-totals">
         <Stat
           label="Fondos sin corriente"
           value={
@@ -781,7 +777,7 @@ export function Accounts() {
                     <footer>
                       <Button
                         variant="ghost small"
-                        onClick={() => open("verify", a)}
+                        onClick={() => open("quick-balance", a)}
                       >
                         Actualizar saldo real
                       </Button>
@@ -801,6 +797,9 @@ export function Accounts() {
           />
         </section>
       )}
+      {(kind === 'all' || kind === 'cash') && !!data.custody_funds?.length && <section className="gf-account-other-funds"><h2>Efectivo y fondos de otras personas</h2><AccountTiles custodyOnly/></section>}
+      {(kind === 'all' || kind === 'card') && <SettlementFunds/>}
+      <details className="gf-account-planning"><summary>Próximos pagos y comisiones</summary><LiquidityPlan/><CardPaymentsPreview/>{user.role === 'owner' && <TransferFees/>}</details>
       <div className="gf-note gf-mt">
         <ShieldCheck size={17} />
         Registrar o comparar un saldo no conecta automáticamente el banco.

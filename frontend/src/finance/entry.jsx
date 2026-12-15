@@ -13,7 +13,7 @@ import {
   stopBankNotifications,
 } from "./bank-notifications.jsx";
 import { AccountNumberEditor } from "./account-summary.jsx";
-import {PaymentUploadPicker} from './home-action-center.jsx';
+import {PaymentUploadPicker, UpcomingPayments} from './home-action-center.jsx';
 import {ReceiptReview,ReceiptComposer} from './receipts.jsx';
 import React, {
   useCallback,
@@ -139,6 +139,9 @@ import "./payees.css";
 import "./account-summary.css";
 import { SettlementBalanceForm } from "./settlements.jsx";
 import './usability.css';
+import {RegisterMenu} from './register-menu.jsx';
+import {QuickBalance} from './balance-quick.jsx';
+import './workspace.css';
 
 const pages = [
   {id:'locales',label:'Reportes y caja de locales',icon:ChartNoAxesCombined,component:RetailReports,retailOnly:true},
@@ -185,7 +188,7 @@ const pages = [
   },
   {
     id: "inicio",
-    label: "Visión general",
+    label: "Inicio",
     icon: LayoutDashboard,
     group: "TU OPERACIÓN",
     component: Overview,
@@ -203,7 +206,7 @@ const pages = [
     component: Accounts,
     hideCollector: true,
   },
-  { id: "pendientes", label: "Revisión", icon: FileCheck2, component: Review },
+  { id: "pendientes", label: "Movimientos por revisar", icon: FileCheck2, component: Review },
   {
     id: "ventas",
     label: "Ventas",
@@ -235,7 +238,7 @@ const pages = [
   {
     id: "asistente",
     assistantOnly: true,
-    label: "Asistente IA",
+    label: "Consultar a Gema",
     icon: Sparkles,
     group: "INTELIGENCIA",
     component: Assistant,
@@ -268,6 +271,15 @@ pages.unshift(
   )[0]
 );
 pages.find((p) => p.id === "equipo").component = Team;
+// Group after permissions are applied so every profile gets meaningful headings.
+const navigationGroups = [
+  ['DÍA A DÍA', ['inicio', 'pagos', 'confirmaciones', 'espacios']],
+  ['DINERO Y COMPROMISOS', ['cuentas', 'movimientos', 'pendientes', 'cheques', 'tarjetas', 'prestamos']],
+  ['LOCALES Y REPORTES', ['locales', 'ventas', 'gastos', 'cierres', 'reportes']],
+  ['HERRAMIENTAS', ['asistente', 'conexiones', 'equipo', 'configuracion', 'mi-acceso']],
+];
+const navigationOrder = navigationGroups.flatMap(([, ids]) => ids);
+pages.sort((a, b) => navigationOrder.indexOf(a.id) - navigationOrder.indexOf(b.id));
 
 function Login({ session, onLogin }) {
   const [showPassword,setShowPassword]=useState(false);
@@ -782,7 +794,11 @@ function FinanceApp() {
           ...(canUseFinanceAssistant(user) ? ["asistente"] : []),
         ].includes(p.id)) &&
       (!p.hideCollector || user?.role !== "collector" || (p.id==="cuentas"&&user.username==="morelia"))
-  ).map(p=>user?.store_staff&&p.id==='locales'?{...p,label:'Mi reporte del día'}:p);
+  ).map(p=>user?.store_staff&&p.id==='locales'?{...p,label:'Mi reporte del día'}:p).map((p,index,list)=>{
+    const group = navigationGroups.find(([,ids])=>ids.includes(p.id));
+    const previousGroup = index ? navigationGroups.find(([,ids])=>ids.includes(list[index-1].id)) : null;
+    return {...p, group: group !== previousGroup ? group[0] : null};
+  });
   const current = visiblePages.find((p) => p.id === page) || visiblePages[0];
   useEffect(()=>{document.title=(current?.label||'Ingresar')+' · Gema Finanzas';},[current?.label]);
   const Page = current?.component;
@@ -921,9 +937,6 @@ function FinanceApp() {
                   {p.id === "pendientes" && data.summary.pending_count > 0 && (
                     <small>{data.summary.pending_count}</small>
                   )}
-                  {p.id === "asistente" && (
-                    <span className="gf-nav-ai">IA</span>
-                  )}
                   {p.id === "pagos" &&
                     user.role === "owner" &&
                     data.workflow?.summary.pending_count > 0 && (
@@ -985,7 +998,7 @@ function FinanceApp() {
                 onClick={() => setMobileOpen(true)}
               />
               <span className="gf-breadcrumb">
-                Mi espacio <ChevronRight size={13} />
+                <span>Gema Finanzas</span> <ChevronRight size={13} />
                 <strong>{current.label}</strong>
               </span>
             </div>
@@ -1211,26 +1224,21 @@ function FinanceApp() {
               <span>Inicio</span>
             </button>
             <button
-              className={current.id === "movimientos" ? "active" : ""}
-              aria-current={current.id==='movimientos'?'page':undefined}
-              onClick={() => navigate("movimientos")}
+              className={current.id === "cuentas" ? "active" : ""}
+              aria-current={current.id==='cuentas'?'page':undefined}
+              onClick={() => navigate("cuentas")}
             >
-              <ArrowUpRight size={21} />
-              <span>
-                {user.work_view
-                  ? "Trabajo"
-                  : user.role === "collector"
-                  ? "Mis envíos"
-                  : "Movimientos"}
-              </span>
+              <Wallet size={21} />
+              <span>Cuentas</span>
             </button>
             {user.role !== "viewer" && (
               <button
                 className="gf-mobile-add"
                 aria-label="Registrar rápido"
-                onClick={() => open("quick")}
+                onClick={() => open("register-menu")}
               >
                 <Plus size={25} />
+                <span>Registrar</span>
               </button>
             )}
             {user.role !== "collector" && (
@@ -1262,7 +1270,7 @@ function FinanceApp() {
           <Button
             className="gf-quick-floating"
             icon={Mic}
-            onClick={() => open("quick")}
+            onClick={() => open(user.role==='owner' ? "register-menu" : "quick")}
           >
             Registrar rápido
           </Button>
@@ -1300,6 +1308,9 @@ function FinanceApp() {
         {modal?.type === "detail" && (
           <MovementDetail movement={modal.movement} onClose={close} />
         )}
+        {modal?.type==='register-menu'&&user.role!=='viewer'&&<RegisterMenu onClose={close}/>}
+        {modal?.type==='quick-balance'&&user.role==='owner'&&<QuickBalance initial={modal.initial} onClose={close}/>}
+        {modal?.type==='upcoming-payments'&&user.role==='owner'&&<UpcomingPayments onClose={close}/>}
         {modal?.type==='upload-payment'&&<PaymentUploadPicker onClose={close}/>}
         {modal?.type==='store-expense'&&user.store_staff&&<StoreExpenseDialog onClose={close}/>}
         {modal?.type==='staff-clock'&&user.store_staff&&<Modal title="Mi asistencia" onClose={close}><StaffClock/></Modal>}

@@ -16,9 +16,8 @@ import {
   Wallet,
 } from "lucide-react";
 import { useFinance } from "./context.jsx";
-import { Button, Modal } from "./components.jsx";
+import { Button, Field, Modal } from "./components.jsx";
 import { money, dateLabel } from "./api.js";
-import { AccountTiles } from "./account-summary.jsx";
 import { PushEnrollment } from "./workflows.jsx";
 import { pendingReceipt } from "./receipts.jsx";
 import { storeReceiptRoute } from "../../../shared/finance-store-receipts.mjs";
@@ -29,15 +28,20 @@ import { FundingAlertBar } from "./funding.jsx";
 
 export function PaymentUploadPicker({ onClose }) {
   const { data, open } = useFinance(),
+    [query, setQuery] = useState(''),
     requests = data.workflow?.queue || [];
+  const normalize = value => String(value).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const filtered = requests.filter(r => normalize(`${r.counterparty} ${r.description} ${r.requester_name || r.created_by} ${money(r.remaining_cents)} ${(r.remaining_cents / 100).toFixed(2)}`).includes(normalize(query.trim())));
   return (
     <Modal
       title="¿Qué pago realizaste?"
+      subtitle="Busca la solicitud y adjunta el comprobante del pago."
       className="gf-payment-fast-modal"
       onClose={onClose}
     >
       <div className="gf-upload-choices">
-        {requests.map((r) => (
+        {requests.length > 3 && <Field label="Buscar por persona, monto o motivo"><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Ej. María o 150"/></Field>}
+        {filtered.map((r) => (
           <article key={r.id}>
             <div>
               {r.request_kind==='iess'&&<IessLogo/>}<strong>{r.counterparty}</strong>
@@ -49,12 +53,13 @@ export function PaymentUploadPicker({ onClose }) {
           </article>
         ))}
         {!requests.length && <p>No tienes solicitudes pendientes de pago.</p>}
+        {!!requests.length && !filtered.length && <p role="status">No encontramos una solicitud con esos datos.</p>}
         <Button
           variant="secondary"
-          icon={Camera}
-          onClick={() => open("quick", { mode: "receipt" })}
+          icon={Upload}
+          onClick={() => open("expense")}
         >
-          Es un depósito que recibí
+          Registrar un gasto sin solicitud
         </Button>
       </div>
     </Modal>
@@ -62,7 +67,8 @@ export function PaymentUploadPicker({ onClose }) {
 }
 export function OwnerHome() {
   const { user, data, open, navigate } = useFinance(),
-    [tab, setTab] = useState("all");
+    [selectedTab, setTab] = useState(null),
+    [expanded, setExpanded] = useState(false);
   const requests = data.workflow?.queue || [];
   const receipts = (data.receipt_inbox || []).filter(
     (r) => pendingReceipt(r) && storeReceiptRoute(r)?.role !== "local-reviewer"
@@ -71,14 +77,17 @@ export function OwnerHome() {
     total = requests.length + receipts.length;
   const extra = data.review_counts || {};
   const upcoming = p?.obligations || [];
+  const tab = selectedTab || (requests.length ? 'payment' : 'receipt');
+  const connectionIssues = [
+    data.mail_status?.last_error && 'Correo bancario',
+    data.bank_reader_health && data.bank_reader_health.state !== 'ready' && 'Avisos del celular',
+  ].filter(Boolean);
   const queue = [
     ...requests.map((r) => ({ kind: "payment", r })),
     ...receipts.map((r) => ({ kind: "receipt", r })),
-  ].filter((item) => tab === "all" || item.kind === tab);
+  ].filter((item) => item.kind === tab);
   return (
     <div className="gf-owner-home">
-      {data.mail_status?.last_error&&<button className="gf-home-reminder" onClick={()=>navigate('conexiones')}><Bell size={21}/><span><strong>El correo bancario necesita reconexión</strong><small>No se están leyendo correos nuevos. Toca aquí para recuperar la conexión.</small></span><ChevronRight size={18}/></button>}
-      {data.bank_reader_health&&data.bank_reader_health.state!=='ready'&&<button className="gf-home-reminder" onClick={()=>navigate('conexiones')}><Bell size={21}/><span><strong>{data.bank_reader_health.state==='disconnected'?'Reconecta los avisos de tus bancos':'Comprueba el lector de tu celular'}</strong><small>{data.bank_reader_health.state==='disconnected'?'El servidor no tiene un celular autorizado. Abre la APK y pulsa Guardar conexión.':'Abre la APK y revisa el permiso de Android para comprobar que siga leyendo avisos.'}</small>{data.bank_reader_health.last_received_at&&<small>Último envío recibido: {dateLabel(data.bank_reader_health.last_received_at)}</small>}</span><ChevronRight size={18}/></button>}
       <header className="gf-home-greeting">
         <div>
           <span>
@@ -102,24 +111,14 @@ export function OwnerHome() {
           {total > 0 && <b>{total}</b>}
         </button>
       </header>
-      <section className="gf-home-hero">
+      <div className="gf-home-overview"><section className="gf-home-hero">
         <div className="gf-between">
-          <span>Fondos registrados</span>
+          <span>Fondos registrados · sin corriente</span>
           <button onClick={() => navigate("cuentas")}>
             Ver cuentas <ArrowRight size={16} />
           </button>
         </div>
         <strong>{money(p?.cash_cents ?? data.summary.balance_cents)}</strong>
-        <div className="gf-home-money-plan">
-          <div>
-            <span>Pagos próximos</span>
-            <b>{money(p?.commitments_cents || 0)}</b>
-          </div>
-          <div>
-            <span>Corriente reservada</span>
-            <b>{money(p?.checking_reserved_cents || 0)}</b>
-          </div>
-        </div>
         {p?.shortfall_cents > 0 && (
           <button
             className="gf-home-shortfall"
@@ -129,27 +128,30 @@ export function OwnerHome() {
           </button>
         )}
       </section>
+      {!!connectionIssues.length && <button className="gf-sync-status" onClick={() => navigate('conexiones')}>
+        <Bell size={18}/><span><strong>Revisar conexión bancaria</strong><small>{connectionIssues.join(' y ')} · los saldos pueden estar desactualizados</small></span><ChevronRight size={18}/>
+      </button>}
       <section className="gf-home-actions" aria-label="Accesos rápidos">
         <button onClick={() => open("upload-payment")}>
           <span className="gf-action-main">
             <Upload size={24} />
           </span>
-          <strong>Subir comprobante</strong>
-          <small>Pago realizado</small>
+          <strong>Ya pagué</strong>
+          <small>Subir comprobante</small>
         </button>
         <button onClick={() => open("quick", { mode: "receipt" })}>
           <span>
             <Camera size={24} />
           </span>
-          <strong>Depósito recibido</strong>
-          <small>Foto y datos</small>
+          <strong>Recibí dinero</strong>
+          <small>Subir depósito</small>
         </button>
         <button onClick={() => open("quick")}>
           <span>
             <Mic size={24} />
           </span>
           <strong>Hablar con Gema</strong>
-          <small>Registrar o consultar</small>
+          <small>Escribir o hablar</small>
         </button>
         {user.request_payments&&<button onClick={() => open("quick", { mode: "request" })}>
           <span>
@@ -159,10 +161,10 @@ export function OwnerHome() {
           <small>Contacto y monto</small>
         </button>}
       </section>
-      <div className="gf-overview-shortcuts"><RetailShortcut/><AttendanceShortcut/></div>
+      </div>
       <section className="gf-home-pending" id="gf-home-pending">
         <div className="gf-between">
-          <h2>Por resolver</h2>
+          <h2>Tu bandeja</h2>
           <span>{total} {total===1?'pendiente':'pendientes'}</span>
         </div>
         <div
@@ -171,31 +173,31 @@ export function OwnerHome() {
           aria-label="Filtrar pendientes"
         >
           {[
-            ["all", "Todos", total],
-            ["payment", "Transferir", requests.length],
-            ["receipt", "Depósitos", receipts.length],
+            ["payment", "Por pagar", requests.length],
+            ["receipt", "Por confirmar", receipts.length],
           ].map(([value, label, count]) => (
             <button
               key={value}
               aria-pressed={tab === value}
-              onClick={() => setTab(value)}
+              onClick={() => { setTab(value); setExpanded(false); }}
             >
               {label}
               <b>{count}</b>
             </button>
           ))}
         </div>
+        <p className="gf-queue-context">{tab === 'payment' ? 'Solicitudes de dinero que debes transferir.' : 'Depósitos de clientes que necesitan tu revisión.'}</p>
         {!queue.length ? (
           <div className="gf-home-empty">
             <CheckCircle2 size={29} />
             <span>
               {total
-                ? "No hay pendientes en este grupo."
-                : "No tienes transferencias ni depósitos por revisar."}
+                ? (tab === 'payment' ? "No tienes pagos pendientes." : "No tienes depósitos por confirmar.")
+                : "Todo al día en esta bandeja."}
             </span>
           </div>
         ) : (
-          queue.map(({ kind, r }) => (
+          queue.slice(0, expanded ? queue.length : 4).map(({ kind, r }) => (
             <article className="gf-home-pending-card" key={kind + r.id}>
               <button
                 className="gf-home-pending-open"
@@ -248,16 +250,13 @@ export function OwnerHome() {
             </article>
           ))
         )}
+        {queue.length > 4 && <button className="gf-show-queue" onClick={() => setExpanded(!expanded)}>{expanded ? 'Mostrar menos' : `Ver los ${queue.length} pendientes`} <ChevronRight size={16}/></button>}
+      </section>
+      <div className="gf-home-secondary"><section className="gf-home-followup" aria-label="Seguimiento bancario y vencimientos">
         {!!upcoming.length && (
           <button
             className="gf-home-reminder"
-            onClick={() =>
-              navigate(
-                upcoming.some((o) => String(o.id).includes("check"))
-                  ? "cheques"
-                  : "tarjetas"
-              )
-            }
+            onClick={() => open('upcoming-payments')}
           >
             <Wallet size={21} />
             <span>
@@ -302,20 +301,23 @@ export function OwnerHome() {
       </section>
       <LoanAlertsBar />
       <FundingAlertBar />
-      <section className="gf-home-accounts">
-        <div className="gf-between">
-          <h2>Tus cuentas</h2>
-          <button onClick={() => navigate("cuentas")}>
-            Ver todas <ArrowRight size={16} />
-          </button>
-        </div>
-        <AccountTiles />
-      </section>
+      <section className="gf-home-management" aria-label="Locales y asistencia"><h2>Gestionar locales</h2><div className="gf-overview-shortcuts"><RetailShortcut/><AttendanceShortcut/></div></section>
       <details className="gf-home-connections">
         <summary>Avisos y conexiones del celular</summary>
         <PushEnrollment />
         <BankNotificationsShortcut />
       </details>
+      </div>
     </div>
   );
+}
+
+export function UpcomingPayments({onClose}) {
+  const {data, open, navigate} = useFinance();
+  function show(item) {
+    if (item.kind === 'request') {open('pay-request', {id: Number(item.id.split(':')[1])});return;}
+    onClose();
+    navigate(({checks:'cheques', loan:'prestamos', card:'tarjetas', reported:'pendientes'})[item.kind] || 'pendientes');
+  }
+  return <Modal title="Próximos compromisos" subtitle="Cada pago te lleva a su detalle correspondiente." onClose={onClose}><div className="gf-upcoming-list">{(data.liquidity?.obligations || []).map(item => <button key={item.id} onClick={() => show(item)}><span><strong>{item.title}</strong><small>{dateLabel(item.day)}</small></span><b>{item.amount_cents === null ? 'Por indicar' : money(item.amount_cents)}</b><ChevronRight size={18}/></button>)}</div></Modal>;
 }
