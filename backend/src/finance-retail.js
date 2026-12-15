@@ -5,6 +5,7 @@ import {fail, unitAccess, createMovement, text} from './finance-service.js';
 import {retailNotebook} from './finance-retail-notebook.js';
 import {applyRetailSupplier} from '../../shared/finance-retail-suppliers.mjs';
 import {retailMonthlyPdf} from './finance-retail-pdf.js';
+import {dailySheetModel,dailySheetPng} from './finance-retail-daily-sheet.js';
 import {RETAIL_STORES, RETAIL_STAFF, RETAIL_CATEGORIES, retailAccess, retailManagement, retailEditor, retailCategory, tierCommission, allocateCents, defaultRetailSettings, normRetail} from '../../shared/finance-retail.mjs';
 
 export function initRetail(db) {
@@ -13,7 +14,8 @@ export function initRetail(db) {
     CREATE TABLE IF NOT EXISTS finance_retail_attendance(day TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES finance_units(id), employee TEXT NOT NULL, weight REAL NOT NULL CHECK(weight>0 AND weight<=1), PRIMARY KEY(day,unit_id,employee));
     CREATE TABLE IF NOT EXISTS finance_retail_cash_start(unit_id TEXT NOT NULL REFERENCES finance_units(id), day TEXT NOT NULL, amount_cents INTEGER NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY(unit_id,day));
     CREATE TABLE IF NOT EXISTS finance_retail_entries(id INTEGER PRIMARY KEY, request_id TEXT NOT NULL UNIQUE, fingerprint TEXT NOT NULL, unit_id TEXT NOT NULL REFERENCES finance_units(id), day TEXT NOT NULL, kind TEXT NOT NULL, amount_cents INTEGER NOT NULL, description TEXT NOT NULL, counterparty TEXT NOT NULL, movement_id INTEGER REFERENCES finance_movements(id), created_by TEXT NOT NULL);
-    CREATE TABLE IF NOT EXISTS finance_retail_counts(unit_id TEXT NOT NULL REFERENCES finance_units(id), day TEXT NOT NULL, amount_cents INTEGER NOT NULL, note TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY(unit_id,day));`);
+    CREATE TABLE IF NOT EXISTS finance_retail_counts(unit_id TEXT NOT NULL REFERENCES finance_units(id), day TEXT NOT NULL, amount_cents INTEGER NOT NULL, note TEXT NOT NULL, updated_by TEXT NOT NULL, PRIMARY KEY(unit_id,day));
+    CREATE TABLE IF NOT EXISTS finance_retail_daily_notes(unit_id TEXT NOT NULL REFERENCES finance_units(id),day TEXT NOT NULL,note TEXT NOT NULL,version INTEGER NOT NULL,updated_by TEXT NOT NULL,updated_at TEXT NOT NULL,PRIMARY KEY(unit_id,day));`);
 }
 const addDay=(d,n)=>{const x=new Date(d+'T12:00:00Z');x.setUTCDate(x.getUTCDate()+n);return x.toISOString().slice(0,10);};
 const monthEnd=m=>addDay(new Date(Date.UTC(Number(m.slice(0,4)),Number(m.slice(5,7)),1)).toISOString().slice(0,10),-1);
@@ -244,9 +246,31 @@ export function retailReport(db,u,q={}) {
     total:{sales_cents:sum(stores,s=>s.sales.net_cents),cash_cents:stores.every(s=>s.cash.balance_cents!==null)?sum(stores,s=>s.cash.balance_cents):null,...(management?{net_cents:stores.every(s=>s.management.complete)?sum(stores,s=>s.management.net_cents):null,net_provisional_cents:sum(stores,s=>s.management.net_provisional_cents)}:{})},
     ...(retailEditor(u)?{settings:settings[period.day.slice(0,7)],settings_month:period.day.slice(0,7)}:{})};
 }
+export function retailDailySheet(db,u,q={}){
+ if(!q.unit_id||q.unit_id==='all')fail('Selecciona un local para generar la imagen');
+ const report=retailReport(db,u,{unit_id:q.unit_id,day:q.day,mode:'day'});
+ const note=db.prepare('SELECT note,version FROM finance_retail_daily_notes WHERE unit_id=? AND day=?').get(q.unit_id,report.period.day);
+ const roster=db.prepare("SELECT 1 FROM sqlite_master WHERE name='finance_staff_schedule'").get()?db.prepare('SELECT employee FROM finance_staff_schedule WHERE unit_id=? AND day=? ORDER BY employee').all(q.unit_id,report.period.day).map(r=>r.employee):[];
+ return dailySheetModel(report,note,roster);
+}
+export function saveRetailDailyNote(db,u,body){
+ access(db,u,body.unit_id);if(!body.unit_id||body.unit_id==='all'||u.role==='viewer')fail('No puedes editar estas observaciones',403);
+ const day=validDay(body.day);if(typeof body.note!=='string'||body.note.length>1200)fail('Las observaciones admiten hasta 1.200 caracteres');
+ if(!Number.isSafeInteger(body.version)||body.version<0)fail('Actualiza el reporte antes de guardar');
+ return db.transaction(()=>{
+  const old=db.prepare('SELECT * FROM finance_retail_daily_notes WHERE unit_id=? AND day=?').get(body.unit_id,day);
+  if((old?.version||0)!==body.version)fail('Otra persona actualizó las observaciones. Cierra y vuelve a abrir el reporte para revisarlas.',409);
+  const note=body.note.trim(),version=body.version+1;
+  db.prepare('INSERT INTO finance_retail_daily_notes VALUES (?,?,?,?,?,?) ON CONFLICT(unit_id,day) DO UPDATE SET note=excluded.note,version=excluded.version,updated_by=excluded.updated_by,updated_at=excluded.updated_at').run(body.unit_id,day,note,version,u.username,new Date().toISOString());
+  audit(db,u.username,'retail.daily_note','retail_daily_note',body.unit_id+':'+day,old?{note:old.note}:null,{note},'marjorie');return {note,version};
+ })();
+}
 export function registerRetailRoutes(app,db,{route}) {
   initRetail(db);
   app.get('/api/finance/retail/report',route((req,res)=>res.json(retailReport(db,req.financeUser,req.query))));
+  app.get('/api/finance/retail/daily-sheet',route((req,res)=>res.set('Cache-Control','no-store').json(retailDailySheet(db,req.financeUser,req.query))));
+  app.post('/api/finance/retail/daily-note',route((req,res)=>res.json(saveRetailDailyNote(db,req.financeUser,req.body))));
+  app.get('/api/finance/retail/daily-sheet.png',route(async(req,res)=>{const model=retailDailySheet(db,req.financeUser,req.query),png=await dailySheetPng(model);res.set('Cache-Control','no-store').set('Content-Type','image/png').set('Content-Disposition',`attachment; filename="reporte-${model.unit_id}-${model.day}.png"`).send(png);}));
   app.get('/api/finance/retail/configuration',route((req,res)=>{access(db,req.financeUser,null,true);const month=financeDay().slice(0,7);res.json({settings:retailSettings(db,month),settings_month:month,stores:Object.entries(RETAIL_STORES).map(([unit_id,name])=>({unit_id,name}))});}));
   app.post('/api/finance/retail/configuration',route((req,res)=>res.json(saveRetailSettings(db,req.financeUser,{...req.body,month:financeDay().slice(0,7)}))));
   app.get('/api/finance/retail/monthly.pdf',route(async(req,res)=>{if(!retailManagement(req.financeUser))fail('Reporte de gerencia',403);const report=retailReport(db,req.financeUser,{...req.query,mode:'month'}),buffer=await retailMonthlyPdf(report);res.set('Content-Type','application/pdf').set('Content-Disposition',`attachment; filename="reporte-locales-${report.period.from.slice(0,7)}.pdf"`).send(buffer);}));
