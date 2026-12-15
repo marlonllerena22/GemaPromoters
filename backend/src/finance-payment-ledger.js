@@ -4,6 +4,7 @@ import {recordedAccountBalance} from './finance-check-ledger.js';
 import {bankPartyConflicts} from './finance-bank-evidence-person.js';
 import {applyTransferFee,requestDestinationBank} from './finance-transfer-fees.js';
 import {postOwnTransferFromProof} from './finance-own-transfers.js';
+import {applyServiceFee,servicePaymentKind} from './finance-service-fees.js';
 
 // Called inside the payment transaction, after the owner's confirmation and proof validation.
 // One bank debit is shared by the proof, mail and Android notification.
@@ -46,7 +47,8 @@ export function settleRequestProof(db,user,request,payment){
  return result;
 }
 function finishTransfer(db,user,request,payment,analysis,bankId){
- if(request.request_kind==='iess')return {fee:null,own_transfer:null};
+ const serviceKind=servicePaymentKind(request);
+ if(serviceKind)return {fee:applyServiceFee(db,user,bankId,{kind:serviceKind,business_id:request.business_id,unit_id:request.unit_id}),own_transfer:null};
  const destinationBank=requestDestinationBank(db,request,payment,analysis);
  const ownTransfer=postOwnTransferFromProof(db,{...analysis,receiving_bank:destinationBank},bankId,payment);
  if(ownTransfer)db.prepare("UPDATE finance_movements SET kind='transfer',transfer_side='outgoing',transfer_group=? WHERE id=?").run(ownTransfer.id,payment.movement_id);

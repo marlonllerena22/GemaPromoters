@@ -33,6 +33,28 @@ function ordinaryRequest(f){
  return {id:r.id,body:{request_key:crypto.randomUUID(),confirm_paid:true,evidence_id:f.evidence(),account_id:f.account,amount_cents:12345,paid_day:financeDay(),reference:'TRANSFER-123'}};
 }
 
+test('from December 15 an exact IESS proof debits principal plus service commission once',t=>{
+ const f=fixture(t);t.mock.timers.setTime(Date.parse('2026-12-15T23:00:00Z'));
+ const request=createIessRequest(f.db,f.norma,f.body).movement;
+ const pay={request_key:crypto.randomUUID(),confirm_paid:true,evidence_id:f.evidence(),account_id:f.account,amount_cents:12345,paid_day:financeDay(),reference:'DEC-IESS-1'};
+ const result=recordRequestPayment(f.db,f.owner,request.id,pay);
+ assert.equal(result.ledger.fee.amount_cents,31);assert.equal(result.ledger.fee.kind,'iess');
+ assert.equal(result.ledger.balance_delta_cents,-12376);
+ recordRequestPayment(f.db,f.owner,request.id,pay);
+ assert.equal(f.db.prepare('SELECT SUM(amount_cents) n FROM finance_bank_transactions').get().n,-12376);
+ assert.equal(requireRequest(f.db,f.owner,request.id).remaining_cents,0);
+});
+
+test('automatic IESS service mail includes service commission and closes Normita request without duplicate principal',t=>{
+ const f=fixture(t);t.mock.timers.setTime(Date.parse('2026-12-15T23:00:00Z'));
+ const request=createIessRequest(f.db,f.norma,f.body).movement;
+ const p=serviceMail(f.db,f.account,12345,'DEC-IESS-2',f.body.ruc);
+ applyMailDraft(f.db,f.owner,p.id,{account_id:f.account,business_id:'producalza',category:'IESS',direction:'outgoing'});
+ applyMailDraft(f.db,f.owner,p.id,{account_id:f.account,business_id:'producalza',category:'IESS',direction:'outgoing'});
+ assert.equal(f.db.prepare('SELECT SUM(amount_cents) n FROM finance_bank_transactions').get().n,-12376);
+ assert.equal(requireRequest(f.db,f.owner,request.id).remaining_cents,0);
+});
+
 for(const [destination,explicit,fee] of [['Banco Pichincha S.A.',null,0],['Banco del Pacífico',null,41],['Guayaquil',0,0],[null,null,0]])test(`payment fee only for a known different bank: ${destination}, explicit ${explicit}`,t=>{
  const f=fixture(t),r=ordinaryRequest(f),a=f.db.prepare('SELECT * FROM finance_accounts WHERE id=?').get(f.account);
  f.db.prepare('UPDATE finance_evidence SET analysis=? WHERE id=?').run(JSON.stringify({amount_cents:12345,receiving_bank:destination,fee_total_cents:explicit}),r.body.evidence_id);

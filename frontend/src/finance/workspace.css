@@ -16,6 +16,8 @@
   .gf-app .gf-nav-label { color: #586b63; font-size: 10px; letter-spacing: .1em; margin-top: 24px; }
   .gf-app .gf-sidebar .gf-workspace { border-radius: 10px; background: #f6f8f7; }
   .gf-app .gf-breadcrumb { color: #52645f; }
+  .gf-app .gf-brand small, .gf-app kbd { color: #52645f; }
+  .gf-app .gr-rotate { color: #52645f; }
   .gf-app .gf-breadcrumb strong { color: #203b33; font-weight: 650; }
   .gf-app .gf-panel, .gf-app .gf-account-card, .gf-app .gf-pay-request-card { border-radius: 14px; box-shadow: none; }
   .gf-app .gf-section-head h2 { letter-spacing: -.6px; }

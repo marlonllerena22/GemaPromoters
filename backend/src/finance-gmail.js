@@ -1,4 +1,5 @@
 import {applyTransferFee} from './finance-transfer-fees.js';
+import {applyServiceFee,servicePaymentKind,serviceFeeEvidenceDescription} from './finance-service-fees.js';
 import {declaredIessBank} from './finance-service-payment-proof.js';
 import {matchIessPayments} from './finance-iess.js';
 import { matchUnreferencedDeclaration,matchConfirmedReceiptDeclaration } from "./finance-declared-bank.js";
@@ -615,7 +616,7 @@ export function applyMailDraft(db, user, id, body) {
               amount_cents:
                 p.amount_cents * (direction === "outgoing" ? -1 : 1),
               reference: p.reference,
-              description: "Aviso bancario revisado",
+              description: serviceFeeEvidenceDescription(p)||"Aviso bancario revisado",
               counterparty:p.counterparty,
               origin_account_id:p.origin_account_id,
               external_id: key || `mail:${id}:${account.id}:${direction}`,
@@ -625,9 +626,10 @@ export function applyMailDraft(db, user, id, body) {
     const bank = { id: importedBank.transaction_ids[0] };
     if(p.reference)db.prepare("UPDATE finance_bank_transactions SET reference=? WHERE id=? AND COALESCE(reference,'')=''").run(p.reference,bank.id);
     postOwnTransferDestination(db,p,bank.id);
-    let movement = existing[0] || (declaredBank ? db.prepare("SELECT m.* FROM finance_allocations a JOIN finance_movements m ON m.id=a.movement_id WHERE a.bank_transaction_id=?").get(declaredBank.id) : null) || null;
+    const serviceFee=db.prepare('SELECT 1 FROM finance_service_fee_parts WHERE bank_transaction_id=?').get(bank.id);
+    let movement = existing[0] || (declaredBank||serviceFee ? db.prepare("SELECT m.* FROM finance_allocations a JOIN finance_movements m ON m.id=a.movement_id WHERE a.bank_transaction_id=?").get(bank.id) : null) || null;
     if (
-      !movement &&
+      !movement && !serviceFee &&
       !["internal_transfer", "card_settlement"].includes(p.event) &&
       body.business_id
     ) {
@@ -667,6 +669,10 @@ export function applyMailDraft(db, user, id, body) {
     ).run(account.id, movement?.id || null, bank.id, id);
     if (p.event === "card_settlement")
       recordCardPayment(db, p, { bankId: bank.id, accountId: account.id });
+    if(direction==='outgoing'){
+      const kind=servicePaymentKind({description:[p.subject,p.body].filter(Boolean).join(' '),counterparty:p.counterparty});
+      if(kind)applyServiceFee(db,user,bank.id,{kind,business_id:body.business_id||account.business_id||'personal'});
+    }
     if(direction==='outgoing' && (p.event==='internal_transfer'||p.destination_bank||p.fee_cents)) {
       const destination=p.destination_bank||(p.destination_account_id?db.prepare('SELECT bank FROM finance_accounts WHERE id=?').get(p.destination_account_id)?.bank:null);
       applyTransferFee(db,user,bank.id,{destination_bank:destination|| (p.fee_cents?'Destino interbancario identificado por cargo explícito':null),explicit_cents:p.fee_cents,business_id:body.business_id||account.business_id||'personal'});

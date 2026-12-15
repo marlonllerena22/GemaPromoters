@@ -1,6 +1,7 @@
 import {canSeeAccountBalance,canSeeAllBalances,isWarehouse,isStoreStaff} from '../../shared/finance-access.mjs';
 import crypto from "node:crypto";
 import {matchTransferFeeEvidence} from './finance-transfer-fees.js';
+import {applyServiceFee,matchServiceFeeEvidence,servicePaymentKind} from './finance-service-fees.js';
 import {notificationBankMatch} from './finance-notification-match.js';
 import {linkRecordedBankEvidence} from './finance-evidence-links.js';
 import {matchOwnTransferCredit} from './finance-own-transfers.js';
@@ -270,7 +271,7 @@ export function importBank(db, user, body) {
     const transactionIds = [];
     const source = ["bank-email", "assistant", "statement-image", "bank-notification"].includes(body.source_system) ? body.source_system : "csv";
     rows.forEach((row, index) => {
-      const fee=matchTransferFeeEvidence(db,{account_id:account.id,...row},source);
+      const fee=matchServiceFeeEvidence(db,{account_id:account.id,...row},source)||matchTransferFeeEvidence(db,{account_id:account.id,...row},source);
       if(fee){transactionIds.push(fee.id);return;}
       const ownCredit=matchOwnTransferCredit(db,{account_id:account.id,...row},source);
       if(ownCredit){transactionIds.push(ownCredit.id);return;}
@@ -348,6 +349,8 @@ export function importBank(db, user, body) {
       transactionIds.push(Number(inserted.lastInsertRowid));
       imported++;
     });
+    // After the full batch so an explicit fee imported with its principal is reused.
+    for(const id of new Set(transactionIds))applyServiceFee(db,user,id);
     linkRecordedBankEvidence(db);
     matchReportedChecks(db, user.username);
     const result = {
@@ -523,6 +526,10 @@ export function reconcile(db, user, body, bridges = {}) {
       },
       movement.business_id,
     );
+    if(full&&movement.kind==='expense'){
+      const kind=servicePaymentKind(movement);
+      if(kind)applyServiceFee(db,user,bank.id,{kind,business_id:movement.business_id,unit_id:movement.unit_id});
+    }
     return { fully_reconciled: full };
   })();
 }

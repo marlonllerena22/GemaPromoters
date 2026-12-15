@@ -1,6 +1,7 @@
 import {matchIessPayments} from './finance-iess.js';
 import {postOwnTransferFromProof} from './finance-own-transfers.js';
 import {applyTransferFee} from './finance-transfer-fees.js';
+import {applyServiceFee,servicePaymentKind,serviceFeeEvidenceDescription} from './finance-service-fees.js';
 import crypto from "node:crypto";
 import { audit, financeDay } from "./finance-db.js";
 import { encryptDocument, decryptDocument } from "./finance-ai.js";
@@ -311,7 +312,7 @@ export function applyBankNotification(db, user, id, body = {}) {
             occurred_at: row.posted_at,
             amount_cents: signed,
             reference,
-            description: "Aviso Android de " + row.bank,
+            description: serviceFeeEvidenceDescription(p)||"Aviso Android de " + row.bank,
             external_id: "android:" + row.device_id + ":" + row.event_key,
           },
         ],
@@ -319,6 +320,8 @@ export function applyBankNotification(db, user, id, body = {}) {
       bank = { id: result.transaction_ids[0] };
     }
     if(direction==='outgoing'){
+      const kind=servicePaymentKind({description:[p.title,p.body].filter(Boolean).join(' '),counterparty:p.counterparty});
+      if(kind)applyServiceFee(db,user,bank.id,{kind,business_id:account.business_id||'personal'});
       postOwnTransferFromProof(db,{receiving_bank:p.destination_bank,destination_account_suffix:p.destination_suffix,origin_bank:account.bank,origin_account_suffix:p.suffix},bank.id,{id:'android:'+id,account_id:account.id,amount_cents:amount,reference:reference||'',created_at:row.posted_at});
       applyTransferFee(db,user,bank.id,{destination_bank:p.destination_bank,business_id:account.business_id||'personal'});
     }

@@ -148,6 +148,7 @@ export function retailReport(db,u,q={}) {
   const period=retailPeriod(q), {from,to}=period, management=retailManagement(u);
   const units=Object.keys(RETAIL_STORES).filter(id=>(!u.unit_ids.length||u.unit_ids.includes(id))&&(!q.unit_id||q.unit_id==='all'||q.unit_id===id));
   const allSales=db.prepare("SELECT * FROM finance_sales WHERE business_id='marjorie' AND day<=? ORDER BY day,id").all(monthEnd(to.slice(0,7)));
+  const feed=management?db.prepare("SELECT unit_id,COUNT(*) received_sales,MAX(day) last_sale_day,MAX(source_updated_at) last_source_update FROM finance_sales WHERE business_id='marjorie' AND source_system='alfabusiness' GROUP BY unit_id").all():[];
   const allMovements=db.prepare("SELECT * FROM finance_movements WHERE business_id='marjorie' AND day<=? AND status<>'rejected' ORDER BY day,id").all(to);
   const attendance=db.prepare('SELECT * FROM finance_retail_attendance WHERE day BETWEEN ? AND ? ORDER BY day,unit_id,employee').all(from.slice(0,7)+'-01',monthEnd(to.slice(0,7)));
   const clockRows=clockRange(db,from,to);
@@ -219,7 +220,8 @@ export function retailReport(db,u,q={}) {
     const counted=db.prepare('SELECT * FROM finance_retail_counts WHERE unit_id=? AND day BETWEEN ? AND ? ORDER BY day DESC LIMIT 1').get(unit,from,to); const countExpected=counted&&cashStart&&cashStart.day<=counted.day?cashStart.amount_cents+sum(cashFlows.filter(e=>e.day<=counted.day),e=>e.amount_cents):null;
     const attendanceDeductions=sum(personnel,p=>p.attendance_deductions_cents||0);
     const warnings=[...new Set(missing)];
-    const result={unit_id:unit,name:RETAIL_STORES[unit],sales:{gross_cents:gross,refund_cents:refunds,net_cents:net,breakdown,count:sales.length,pairs:sum(sales,s=>sum(detailMap.get(s.id)?.items||[],x=>x.quantity)),thresholds,
+    const delivery=feed.find(f=>f.unit_id===unit);
+    const result={unit_id:unit,name:RETAIL_STORES[unit],...(management?{invoicing:{state:delivery?'receiving':'awaiting_first_sale',received_sales:delivery?.received_sales||0,last_sale_day:delivery?.last_sale_day||null,last_source_update:delivery?.last_source_update||null,period_sales:sales.filter(s=>s.source_system==='alfabusiness').length,missing_details:sales.filter(s=>!detailMap.get(s.id)).length,missing_documents:sales.filter(s=>!s.document_number).length,payment_mismatches:sales.filter(s=>sum(JSON.parse(s.payments_json),p=>p.amount_cents-(p.refunded_cents||0))!==s.total_cents-s.refunded_cents).length,coverage_verified:false}}:{}),sales:{gross_cents:gross,refund_cents:refunds,net_cents:net,breakdown,count:sales.length,pairs:sum(sales,s=>sum(detailMap.get(s.id)?.items||[],x=>x.quantity)),thresholds,
       entries:sales.map(s=>({id:s.id,external_id:s.external_id,document_number:s.document_number,day:s.day,net_cents:s.total_cents-s.refunded_cents,payments:JSON.parse(s.payments_json),items:detailMap.get(s.id)?.items?.map(({unit_cost_cents,...x})=>management?{...x,unit_cost_cents}:x)||null}))},
       expenses:categories.filter(c=>management||c.group!=='personal'),
       cash:{opening_cents:opening,balance_cents:cashTotal,start:cashStart,counted_cents:counted?.amount_cents??null,counted_day:counted?.day||null,difference_cents:counted&&countExpected!==null?counted.amount_cents-countExpected:null,entries:cashFlows.filter(e=>selected(e.day)),incomplete:!cashStart||!settings[from.slice(0,7)].coverage_from},

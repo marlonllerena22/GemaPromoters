@@ -1,4 +1,5 @@
 import {canRequestPayments} from '../../shared/finance-access.mjs';
+import {applyServiceFee} from './finance-service-fees.js';
 import {encryptDocument,decryptDocument,privateFingerprint,response} from './finance-ai.js';
 import {audit,cents} from './finance-db.js';
 import {businessAccess,unitAccess,createMovement,importBank,reconcile,fail,text} from './finance-service.js';
@@ -83,6 +84,7 @@ export function matchIessPayments(db){
         db.prepare("UPDATE finance_movements SET status='reported',source_system='bank-email',space_id=? WHERE id=?").run(request.space_id,movement.id);
         reconcile(db,system,{movement_id:movement.id,bank_transaction_id:bank.id,amount_cents:request.amount_cents});
       }
+      applyServiceFee(db,system,bank.id,{kind:'iess',business_id:request.business_id,unit_id:request.unit_id});
       db.prepare('UPDATE finance_iess_requests SET bank_transaction_id=?,movement_id=?,matched_at=? WHERE request_id=? AND bank_transaction_id IS NULL').run(bank.id,movement.id,new Date().toISOString(),request.id);
       db.prepare("UPDATE finance_movements SET status='reported' WHERE id=?").run(request.id);
       db.prepare("UPDATE finance_push_outbox SET state='skipped' WHERE request_id=? AND state='queued'").run(request.id);

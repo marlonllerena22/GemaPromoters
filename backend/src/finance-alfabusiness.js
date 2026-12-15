@@ -10,14 +10,21 @@ const stores={
 };
 const aliases=new Map(Object.entries(stores).flatMap(([id,names])=>[id,...names].map(n=>[key(n),id])));
 const locationFields=['unit_id','unitId','local','location','sucursal','branch_name','branchName','store_name','storeName'];
-function localId(value){
+function localId(value,optional=false){
   if(value&&typeof value==='object'&&!Array.isArray(value)){
     const candidates=['unit_id','unitId','code','name','nombre','label','id'].map(k=>value[k]).filter(v=>typeof v==='string').map(v=>aliases.get(key(v))).filter(Boolean);
     const found=[...new Set(candidates)];if(found.length===1)return found[0];if(found.length>1)reject('El objeto local identifica locales diferentes');
   }else if(typeof value==='string'&&aliases.has(key(value)))return aliases.get(key(value));
+  if(optional)return null;
   reject('Local no reconocido. Usa unit_id: marjorie-norte, marjorie-sur, marjorie-valle o marjorie-bosque');
 }
 const present=v=>v!==undefined&&v!==null&&v!=='';
+// Safe operational diagnostics after HMAC authentication: no client, payment or item data.
+export function alfaBusinessDiagnostic(body={}){
+ const pick=obj=>Object.fromEntries(['unit_id','unitId','local','location','branch_id','branch_name','state'].filter(k=>typeof obj?.[k]==='string'||typeof obj?.[k]==='number').map(k=>[k,String(obj[k]).slice(0,100)]));
+ const status=body.sale?.status;
+ return {routing:{root:pick(body),sale:pick(body.sale)},sale_status:typeof status==='string'?status.slice(0,80):status?Object.fromEntries(['invoice_status','invoice_void_status','is_voided','fulfillment_status'].filter(k=>Object.hasOwn(status,k)).map(k=>[k,typeof status[k]==='string'?status[k].slice(0,80):typeof status[k]==='boolean'?status[k]:null])):null};
+}
 function dollars(value){
   if(!/^(?:0|[1-9]\d*)(?:\.\d{1,2})?$/.test(String(value)))reject('El total en dólares debe ser positivo y tener hasta dos decimales; usa total_cents para centavos');
   const [whole,dec='']=String(value).split('.'),amount=Number(whole)*100+Number(dec.padEnd(2,'0'));if(!Number.isSafeInteger(amount))reject('Importe fuera de rango');return amount;
@@ -73,7 +80,11 @@ export function normalizeAlfaBusinessSale(body,{idempotencyKey}={}){
   const sources=[body,...(body.sale?[body.sale]:[])];
   const values=fields=>sources.flatMap(s=>fields.map(k=>s[k])).filter(present);
   const one=(fields,transform=v=>v)=>{const vs=values(fields).map(transform);if(new Set(vs.map(v=>JSON.stringify(v))).size>1)reject(`Datos contradictorios en ${fields[0]}`);return vs[0];};
-  const locations=values(locationFields).map(localId),unique=[...new Set(locations)];
+  // The canonical id is authoritative; a descriptive branch name need not be a
+  // second alias. Recognized contradictory stores still fail closed.
+  const canonical=values(['unit_id','unitId']).map(v=>localId(v));
+  const descriptions=values(locationFields.filter(k=>!['unit_id','unitId'].includes(k))).map(v=>localId(v,canonical.length>0));
+  const locations=[...canonical,...descriptions].filter(Boolean),unique=[...new Set(locations)];
   if(!unique.length)reject('La venta debe identificar el local: envía unit_id en la raíz o sale.local (marjorie-norte, marjorie-sur, marjorie-valle, marjorie-bosque)');
   if(unique.length!==1)reject('Los campos del aviso identifican locales diferentes');
   const unit_id=unique[0];

@@ -158,13 +158,14 @@ test("origin account selection uses origin digits, preserves zeros, refuses coll
 });
 
 test("a user-declared debit expense uses the named account and replay does not deduct twice",t=>{
+  t.mock.timers.enable({apis:['Date'],now:new Date('2026-12-15T18:00:00Z')});
   const f=fixture(t);
   f.db.prepare("UPDATE finance_accounts SET name='Guayaquil PAGOS Ahorros' WHERE id=?").run(f.accountId);
   const config={kind:"bank-review-v1",id:"declared-test-only",expires_at:new Date(Date.now()+60000).toISOString(),messages:[],owner_declared_expenses:[{id:"test-receipt",confirmed:true,bank:"Guayaquil",account_name:"PAGOS",card_suffix:"2004",business_id:"personal",day:financeDay(),amount_cents:5000,category:"Internet",counterparty:"Proveedor internet",description:"Pago personal confirmado por el titular"}]};
   const result=applyBankReview(f.db,config);
-  assert.equal(result.declarations[0].balance_cents,5000);
+  assert.equal(result.declarations[0].balance_cents,4969);
   assert.equal(applyBankReview(f.db,config).applied,false);
-  assert.equal(f.db.prepare("SELECT count(*) n FROM finance_bank_transactions").get().n,1);
+  assert.equal(f.db.prepare("SELECT count(*) n FROM finance_bank_transactions").get().n,2);
 });
 
 test("statement image reconciles uploaded payments and actual charges atomically, with a running balance guard",(t)=>{

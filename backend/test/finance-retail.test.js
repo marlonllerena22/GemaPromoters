@@ -19,6 +19,24 @@ function fixture(t){const db=new Database(':memory:');initFinanceDb(db);initReta
  const detail=(s,quantity,price=7000,extra={})=>saveRetailDetails(db,owner,s.id,{items:[{quantity,unit_price_cents:price,product:'Botín',seller:'Selena',producalza:true,...extra}]});
  const report=(user=owner,mode='month',unit='marjorie-sur')=>retailReport(db,user,{day,mode,unit_id:unit});return {db,sale,detail,report};}
 
+test('canonical local allows a descriptive branch name; all four invoice routes retain details and idempotency',t=>{
+ const f=fixture(t);
+ for(const [i,unit] of ['marjorie-norte','marjorie-sur','marjorie-valle','marjorie-bosque'].entries()){
+  const payload={event:'sale.upserted',unit_id:unit,local:unit,sale:{id:8000+i,total:70,invoice_number:'INV-'+i,branch_name:'Nombre comercial distinto '+i,updated_at:'2026-10-10T20:00:00Z',sold_at:'2026-10-10T12:00:00-05:00',status:{is_voided:false,invoice_status:'invoiced'},payments:[],payment_methods:[{method:'tarjeta',amount:70}],retail:{items:[{product:'Botín',sku:'RS600',size:'36',quantity:1,unit_price_cents:7000,seller:'Nayely'}]}}};
+  const normalized=normalizeAlfaBusinessSale(payload);assert.equal(normalized.unit_id,unit);
+  importSale(f.db,normalized);assert.equal(importSale(f.db,normalized).ignored,true);
+  const s=f.report(owner,'day',unit).stores[0];assert.equal(s.sales.count,1);assert.equal(s.sales.entries[0].items[0].size,'36');assert.equal(s.invoicing.missing_details,0);assert.equal(s.invoicing.missing_documents,0);assert.equal(s.invoicing.payment_mismatches,0);
+  assert.throws(()=>normalizeAlfaBusinessSale({...payload,local:unit==='marjorie-valle'?'marjorie-sur':'marjorie-valle'}),/diferentes/);
+  assert.throws(()=>normalizeAlfaBusinessSale({...payload,unit_id:'no-existe'}),/Local no reconocido/);
+ }
+});
+test('report distinguishes a store without a feed from a period without sales and never exposes feed/management data to staff',t=>{
+ const f=fixture(t);f.sale(1);
+ const report=f.report(owner,'day','all');assert.equal(report.stores.find(s=>s.unit_id==='marjorie-valle').invoicing.state,'awaiting_first_sale');
+ const next=retailReport(f.db,owner,{day:'2026-10-11',mode:'day',unit_id:'marjorie-sur'}).stores[0];assert.equal(next.sales.count,0);assert.equal(next.invoicing.received_sales,1);
+ const mine=f.report(staff,'day','marjorie-sur').stores[0];assert.equal(mine.invoicing,undefined);assert.equal(mine.management,undefined);assert.equal(mine.cash.hidden,true);
+});
+
 test('commission is visible per pair and seller before the target, without adding it to payroll or costs',t=>{
  const f=fixture(t),a=f.sale(2);f.detail(a,2);
  let r=f.report().stores[0],n=r.notebook;

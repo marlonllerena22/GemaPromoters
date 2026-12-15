@@ -18,7 +18,8 @@ import {uploadConversationPhoto} from "./finance-conversation-photos.js";
 import {cancelsConversation} from '../../shared/finance-conversation.mjs';
 import {suggestOriginAccount} from "./finance-origin-account.js";
 import {marjorieIntegrationHealth} from "./finance-integration-health.js";
-import {normalizeAlfaBusinessSale} from './finance-alfabusiness.js';
+import {normalizeAlfaBusinessSale,alfaBusinessDiagnostic} from './finance-alfabusiness.js';
+import {applyRecordedServiceFees} from './finance-service-fees.js';
 import {registerReceiptRoutes,suggestReceivingAccount,repairReceiptAccounts,activateReceiptCredits,confirmReceiptDeposit,storeReceiptDetails} from './finance-receipts.js';
 import {applyNovemberCleanup,archiveNovemberTrialReceipt,clearCurrentActivity,repairKnownAccountNumbers} from './finance-start-clean.js';
 import {registerNotificationPublic,registerNotificationRoutes,reprocessBankNotifications} from "./finance-bank-notifications.js";
@@ -112,6 +113,8 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
   applyPrivateIessRepair(db);
   applyPrivatePaymentRepair(db);
   applyPrivatePaidCheck(db);
+  const serviceFees=applyRecordedServiceFees(db);
+  if(serviceFees.applied||serviceFees.needs_review.length)console.info('[finance] Service fees reviewed '+JSON.stringify(serviceFees));
   setImmediate(()=>financeSupportCheck(db));
   if(process.env.NODE_ENV!=="test")console.info("[finance] Marjorie integration health "+JSON.stringify(marjorieIntegrationHealth(db)));
   startFinanceSyncWorker(db);
@@ -130,7 +133,7 @@ export function registerFinanceRoutes(app, db, bridges = {}) {
     try {
       await fn(req, res, next);
     } catch (error) {
-      if(req.method==='POST'&&req.path==='/api/finance/integrations/alfabusiness')console.warn('[finance] AlfaBusiness delivery rejected '+JSON.stringify({status:error.status||500,message:error.status?error.message:'Error interno',authenticated:req.financeSalesAuthenticated===true,...(req.financeSalesAuthenticated?{external_id:String(req.body?.external_id??req.body?.sale?.id??req.body?.sale_id??'').slice(0,200),received_fields:['external_id','unit_id','local','sale','day','total_cents','state','source_updated_at','payments'].filter(k=>Object.hasOwn(req.body||{},k))}:{})}));
+      if(req.method==='POST'&&req.path==='/api/finance/integrations/alfabusiness')console.warn('[finance] AlfaBusiness delivery rejected '+JSON.stringify({status:error.status||500,message:error.status?error.message:'Error interno',authenticated:req.financeSalesAuthenticated===true,...(req.financeSalesAuthenticated?{...alfaBusinessDiagnostic(req.body),external_id:String(req.body?.external_id??req.body?.sale?.id??req.body?.sale_id??'').slice(0,200),received_fields:['external_id','unit_id','local','sale','day','total_cents','state','source_updated_at','payments'].filter(k=>Object.hasOwn(req.body||{},k))}:{})}));
       if (!error.status) console.error("[finance]", error.code || error.name);
       res.status(error.status || 500).json({
         message: error.status

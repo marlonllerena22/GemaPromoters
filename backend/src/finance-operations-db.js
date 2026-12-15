@@ -43,6 +43,9 @@ export function initFinanceOperationsDb(db) {
     ).run();
   }
   db.exec(`
+    CREATE TABLE IF NOT EXISTS finance_service_fees (principal_bank_id INTEGER PRIMARY KEY REFERENCES finance_bank_transactions(id),bank_transaction_id INTEGER UNIQUE REFERENCES finance_bank_transactions(id),amount_cents INTEGER NOT NULL,estimated INTEGER NOT NULL,kind TEXT NOT NULL,created_at TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS finance_service_fee_evidence (fee_id INTEGER NOT NULL REFERENCES finance_service_fees(principal_bank_id),identity TEXT NOT NULL,component TEXT NOT NULL,amount_cents INTEGER NOT NULL,PRIMARY KEY(fee_id,identity));
+    CREATE TABLE IF NOT EXISTS finance_service_fee_parts (fee_id INTEGER NOT NULL REFERENCES finance_service_fees(principal_bank_id),bank_transaction_id INTEGER NOT NULL UNIQUE REFERENCES finance_bank_transactions(id),PRIMARY KEY(fee_id,bank_transaction_id));
     CREATE TABLE IF NOT EXISTS finance_transfer_fees (principal_bank_id INTEGER PRIMARY KEY REFERENCES finance_bank_transactions(id),bank_transaction_id INTEGER UNIQUE REFERENCES finance_bank_transactions(id),amount_cents INTEGER NOT NULL,estimated INTEGER NOT NULL,destination_bank TEXT NOT NULL,source TEXT NOT NULL,created_at TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS finance_transfer_fee_evidence (fee_id INTEGER NOT NULL REFERENCES finance_transfer_fees(principal_bank_id),identity TEXT NOT NULL,component TEXT NOT NULL,amount_cents INTEGER NOT NULL,PRIMARY KEY(fee_id,identity));
     CREATE TABLE IF NOT EXISTS finance_assistant_photos (id TEXT PRIMARY KEY,member_id INTEGER NOT NULL REFERENCES finance_members(id),mime TEXT NOT NULL,name TEXT NOT NULL,bytes INTEGER NOT NULL,sha256 TEXT NOT NULL,encrypted BLOB NOT NULL,uploaded_at TEXT NOT NULL,UNIQUE(member_id,sha256));

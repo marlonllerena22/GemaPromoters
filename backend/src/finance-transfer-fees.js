@@ -18,6 +18,7 @@ export function requestDestinationBank(db,request,payment,analysis){
 export function applyTransferFee(db,user,parentId,{destination_bank,explicit_cents=null,business_id=null,unit_id=null}={}){
  const parent=db.prepare('SELECT b.*,a.bank,a.kind FROM finance_bank_transactions b JOIN finance_accounts a ON a.id=b.account_id WHERE b.id=?').get(parentId);
  if(!parent||parent.amount_cents>=0||!['bank','wallet'].includes(parent.kind))return null;
+ if(db.prepare('SELECT 1 FROM finance_service_fees WHERE principal_bank_id=?').get(parentId))return null;
  const from=transferBankKey(parent.bank),to=transferBankKey(destination_bank);
  if(!from||!to||to==='otro'||from===to)return {amount_cents:0,estimated:false};
  const explicit=Number.isSafeInteger(explicit_cents)&&explicit_cents>=0&&explicit_cents<=100000;

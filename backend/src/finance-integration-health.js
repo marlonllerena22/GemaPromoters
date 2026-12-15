@@ -1,10 +1,12 @@
 import {financeDay} from "./finance-db.js";
 import {tableExists} from "./finance-service.js";
+import {RETAIL_STORES} from '../../shared/finance-retail.mjs';
 
 // Only operational counters: no customer details, sale amounts or credentials.
 export function marjorieIntegrationHealth(db){
   const today=financeDay();
-  const rows=db.prepare("SELECT unit_id,COUNT(*) sales,MAX(day) last_sale_day,MAX(source_updated_at) last_source_update,SUM(CASE WHEN day=? THEN 1 ELSE 0 END) today_sales FROM finance_sales WHERE business_id='marjorie' AND source_system='alfabusiness' GROUP BY unit_id ORDER BY unit_id").all(today);
+  const received=db.prepare("SELECT unit_id,COUNT(*) sales,MAX(day) last_sale_day,MAX(source_updated_at) last_source_update,SUM(CASE WHEN day=? THEN 1 ELSE 0 END) today_sales FROM finance_sales WHERE business_id='marjorie' AND source_system='alfabusiness' GROUP BY unit_id ORDER BY unit_id").all(today);
+  const rows=Object.keys(RETAIL_STORES).map(unit_id=>received.find(r=>r.unit_id===unit_id)||{unit_id,sales:0,last_sale_day:null,last_source_update:null,today_sales:0});
   const sync=db.prepare("SELECT last_run,state FROM finance_sync_log WHERE source='alfabusiness'").get();
   const total=rows.reduce((n,r)=>n+r.sales,0);
   let legacy={available:false};
