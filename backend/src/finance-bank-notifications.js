@@ -13,6 +13,7 @@ import {isBankPromotion} from '../../shared/finance-bank-promotions.mjs';
 import {archiveBankNotice} from './finance-bank-inbox.js';
 import {acceptsBankNotification,soleDeunaAccount} from '../../shared/finance-notification-accounts.mjs';
 import {bankPartyConflicts} from './finance-bank-evidence-person.js';
+import {FINANCE_MOBILE_RELEASE} from '../../shared/finance-mobile-release.mjs';
 
 const digest = (v) =>
   crypto.createHash("sha256").update(String(v)).digest("hex");
@@ -552,7 +553,7 @@ export function registerNotificationRoutes(
         .map(({ apps_json, ...d }) => ({ ...d, apps: JSON.parse(apps_json),health:JSON.parse(db.prepare('SELECT status_json FROM finance_notification_device_health WHERE device_id=?').get(d.id)?.status_json||'null') }));
       res
         .set("Cache-Control", "no-store")
-        .json({ events, devices, banks: notificationBanks,reader_release:{version:'1.1.1',reader_version:2,url:'/finanzas/downloads/gema-finanzas-1.1.1.apk'} });
+        .json({ events, devices, banks: notificationBanks, reader_release: FINANCE_MOBILE_RELEASE });
     })
   );
   app.post('/api/finance/bank-notification-devices/:id/health',route((req,res)=>{

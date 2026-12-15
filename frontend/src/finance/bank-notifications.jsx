@@ -6,6 +6,7 @@ import { useFinance } from "./context.jsx";
 import { Button, Field } from "./components.jsx";
 import "./bank-notifications.css";
 import {acceptsBankNotification} from '../../../shared/finance-notification-accounts.mjs';
+import {FINANCE_MOBILE_RELEASE} from '../../../shared/finance-mobile-release.mjs';
 
 const Native = registerPlugin("BankNotifications");
 const available = () =>
@@ -326,7 +327,7 @@ export function BankNotificationsPanel() {
     setBusy(true);
     setError("");
     try {
-      const selected = Object.values(apps);
+      const selected = Object.values(apps).map(app => ({...app, automatic:true}));
       if (!selected.length) throw new Error("Elige al menos una app bancaria");
       const paired = await financeApi("/bank-notification-devices", {
         client_id: local.client_id,
@@ -344,12 +345,12 @@ export function BankNotificationsPanel() {
   }
   const events = server?.events || [],
     pending = events.filter((e) => e.state === "review");
-  const updateReader=available()&&local&&(local.reader_version||1)<2;
+  const updateReader=available()&&local&&(local.reader_version||1)<FINANCE_MOBILE_RELEASE.reader_version;
   const currentDevice=server?.devices?.find(d=>d.client_id===local?.client_id);
   const serverDisconnected=Boolean(server&&local?.paired&&(!currentDevice||currentDevice.revoked||currentDevice.session_valid===0||currentDevice.expires_at<=Date.now()));
   return (
     <section className="gf-bank-notifications gf-panel">
-      {updateReader&&<div className="gf-panel"><h3>Actualiza el lector bancario</h3><p>Esta actualización reconecta el lector y recupera avisos que sigan visibles en tu celular.</p><a className="gf-button" href="/finanzas/downloads/gema-finanzas-1.1.2.apk">Instalar actualización 1.1.2</a></div>}
+      {updateReader&&<div className="gf-panel"><h3>Actualiza el lector bancario</h3><p>Esta actualización reconecta el lector y recupera avisos compatibles que sigan visibles desde que conectaste tus bancos.</p><a className="gf-button" href={FINANCE_MOBILE_RELEASE.url}>Instalar actualización {FINANCE_MOBILE_RELEASE.version}</a></div>}
       <div className="gf-bank-title">
         <Smartphone size={28} />
         <div>
@@ -360,12 +361,12 @@ export function BankNotificationsPanel() {
       {!available() ? (
         <div>
           <p>
-            Instala la APK 1.1.2 para conectar Deuna y tus apps bancarias. El
-            correo seguirá funcionando por separado.
+            Instala la APK {FINANCE_MOBILE_RELEASE.version} para conectar Deuna y tus apps bancarias.
+            Gmail necesita su propia conexión activa.
           </p>
           <a
             className="gf-button"
-            href="/finanzas/downloads/gema-finanzas-1.1.2.apk"
+            href={FINANCE_MOBILE_RELEASE.url}
           >
             Descargar APK actualizada
           </a>
@@ -382,7 +383,7 @@ export function BankNotificationsPanel() {
           </div>
           <p>
             <strong>
-              {serverDisconnected?'Conexión desactivada. Pulsa Guardar conexión.':local?.enabled && local?.permission && local?.paired
+              {!server?'Comprobando conexión con el servidor…':serverDisconnected?'Conexión desactivada. Pulsa Guardar conexión.':local?.enabled && local?.permission && local?.paired
                 ? local.listener_connected===false?'Reconectando lector de Android…':(local.reader_version||1)<2?'Actualiza el lector para comprobar su conexión':'Lectura conectada'
                 : local?.enabled && !local?.permission
                 ? "Falta permitir el acceso en Android"
@@ -424,7 +425,7 @@ export function BankNotificationsPanel() {
                               package_name: a.package_name,
                               bank: guess(a.label + " " + a.package_name),
                               account_id: null,
-                              automatic: false,
+                              automatic: true,
                             };
                           else delete next[a.package_name];
                           return next;
@@ -445,7 +446,7 @@ export function BankNotificationsPanel() {
                                 ...p,
                                 bank: e.target.value,
                                 account_id: null,
-                                automatic: false,
+                                automatic: true,
                               },
                             })
                           }
@@ -488,25 +489,7 @@ export function BankNotificationsPanel() {
                             ))}
                         </select>
                       </Field>
-                      <label className="gf-bank-app-select">
-                        <input
-                          type="checkbox"
-                          checked={p.automatic}
-                          onChange={(e) =>
-                            setApps({
-                              ...apps,
-                              [a.package_name]: {
-                                ...p,
-                                automatic: e.target.checked,
-                              },
-                            })
-                          }
-                        />
-                        <span>
-                          Registrar automáticamente solo avisos claros con
-                          referencia
-                        </span>
-                      </label>
+                      <p>Registro automático de pagos e ingresos cuando se identifica la cuenta y el importe. Si el banco no envía referencia, se contrastan los demás datos disponibles.</p>
                     </div>
                   )}
                 </div>
@@ -521,9 +504,10 @@ export function BankNotificationsPanel() {
             </p>
           )}
           <p>
-            Empieza en revisión. Activa el registro automático después de
-            comprobar avisos reales. Si hay dudas o posibles duplicados, siempre
-            se pedirá revisión.
+            Al guardar la conexión, los avisos claros se registran automáticamente.
+            Si Normita envía el comprobante antes o después, se busca la operación
+            coincidente para confirmarla sin sumar o descontar otra vez.
+            Si falta identificar la cuenta o hay varias coincidencias, queda por revisar.
           </p>
           <div className="gf-form-actions">
             <Button
