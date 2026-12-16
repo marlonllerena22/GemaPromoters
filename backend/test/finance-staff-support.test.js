@@ -3,11 +3,19 @@ import {initFinanceDb,passwordHash,passwordMatches,financeDay} from '../src/fina
 import {initFinanceOperationsDb} from '../src/finance-operations-db.js';import {initProfileAccess} from '../src/finance-profile-access.js';
 import {recoverStaffAccess,applyPrivateArrivals} from '../src/finance-staff-support.js';
 import {initStaffClock,correctEmployeeArrival,clockRange} from '../src/finance-staff-clock.js';import {encryptDocument} from '../src/finance-ai.js';
-import {registerPaidCheck,registerMissingChecks} from '../src/finance-check-support.js';
+import {registerPaidCheck,registerMissingChecks,registerPaidChecks} from '../src/finance-check-support.js';
 import {recordedAccountBalance} from '../src/finance-check-ledger.js';
 import {initRetail} from '../src/finance-retail.js';
 function fixture(t){process.env.FINANCE_DOCUMENT_KEY='staff-support-fixture-key-32characters';process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT='2026-11-10T09:00:00-05:00';const db=new Database(':memory:');initFinanceDb(db);initFinanceOperationsDb(db);initProfileAccess(db,{seedAccounts:false});for(const [name,role] of [['marlon','owner'],['belen','collector']])db.prepare('INSERT INTO finance_members(name,username,password_hash,role,business_ids,unit_ids) VALUES (?,?,?,?,?,?)').run(name,name,passwordHash('OldPass8'),role,'["marjorie"]','["marjorie-bosque"]');t.after(()=>{db.close();delete process.env.FINANCE_DOCUMENT_KEY;delete process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT;});return db;}
 const job=()=>({kind:'staff-access-recovery-v1',id:crypto.randomUUID(),owner:'marlon',username:'belen',password:'NewPass89',expires_at:new Date(Date.now()+60000).toISOString()});
+
+test('paid batch debits exactly once, preserves future due dates and rolls back on a conflicting cheque',t=>{
+ const db=fixture(t),id=Number(db.prepare("INSERT INTO finance_accounts(name,bank,kind,last_four,opening_cents,opening_date) VALUES ('Guayaquil · Corriente','Guayaquil','bank','969',200000,'2026-01-01')").run().lastInsertRowid);
+ const j={kind:'paid-check-batch-v1',id:crypto.randomUUID(),owner:'marlon',expires_at:new Date(Date.now()+60000).toISOString(),account_id:id,account_suffix:'969',debit_balance:true,checks:[{number:'226',payee:'Persona',amount_cents:32000,due_day:'2099-12-20'},{number:'227',payee:'Persona',amount_cents:69675,due_day:'2026-12-13'}]};
+ registerMissingChecks(db,{...j,id:crypto.randomUUID(),kind:'missing-check-registration-v1',debit_balance:false});
+ assert.throws(()=>registerPaidChecks(db,{...j,checks:[j.checks[0],{...j.checks[1],amount_cents:69676}]}));assert.ok(db.prepare('SELECT status FROM finance_checks').all().every(c=>c.status==='pending'));assert.equal(recordedAccountBalance(db,db.prepare('SELECT * FROM finance_accounts WHERE id=?').get(id)),200000);
+ const r=registerPaidChecks(db,j);assert.equal(r.delta_cents,-101675);assert.equal(r.balance_after_cents,98325);assert.ok(r.checks.every(c=>c.status==='cleared'));assert.equal(r.checks[0].due_day,'2099-12-20');assert.equal(r.checks[0].manual_cleared_day,financeDay());assert.equal(registerPaidChecks(db,j).duplicate,true);assert.equal(registerPaidChecks(db,{...j,id:crypto.randomUUID()}).delta_cents,0);
+});
 
 test('missing paper checks are added once without clearing or changing balances and existing checks',t=>{
  const db=fixture(t),id=Number(db.prepare("INSERT INTO finance_accounts(name,bank,kind,last_four,opening_cents,opening_date) VALUES ('Guayaquil · Corriente','Guayaquil','bank','0969',100000,'2026-01-01')").run().lastInsertRowid);

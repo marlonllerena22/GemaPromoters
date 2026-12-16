@@ -3,6 +3,18 @@ import {effectiveMember} from './finance-profile-access.js';
 import {privateSetting,putPrivateSetting} from './finance-operations.js';
 import {saveCheck} from './finance-funding.js';
 import {declareCheck,recordedAccountBalance} from './finance-check-ledger.js';
+import crypto from 'node:crypto';
+
+export function registerPaidChecks(db,job,now=new Date()){
+ if(job.kind!=='paid-check-batch-v1'||!/^[a-f0-9-]{36}$/.test(job.id)||!Number.isFinite(Date.parse(job.expires_at))||Date.parse(job.expires_at)<+now||Date.parse(job.expires_at)>+now+2*3600000||job.debit_balance!==true||!Array.isArray(job.checks)||!job.checks.length||job.checks.length>20)throw new Error('Invalid paid checks batch');
+ const numbers=job.checks.map(c=>String(c.number).replace(/^0+(?=\d)/,''));if(new Set(numbers).size!==numbers.length)throw new Error('Duplicate check in batch');
+ const key='paid-check-batch:'+job.id,previous=privateSetting(db,key);if(previous)return {...previous,duplicate:true};
+ return db.transaction(()=>{
+  const results=job.checks.map(c=>registerPaidCheck(db,{kind:'paid-check-registration-v1',id:crypto.randomUUID(),owner:job.owner,expires_at:job.expires_at,account_id:job.account_id,account_suffix:job.account_suffix,debit_balance:true,number:c.number,payee:c.payee,amount_cents:c.amount_cents,due_day:c.due_day},now));
+  const result={checks:results.map(r=>r.check),balance_before_cents:results[0].balance_before_cents,balance_after_cents:results.at(-1).balance_after_cents,delta_cents:results.reduce((n,r)=>n+r.delta_cents,0),completed_at:now.toISOString()};
+  putPrivateSetting(db,key,result);return result;
+ })();
+}
 
 // Adds only missing checks from an owner-reviewed list. Existing records and
 // balances stay untouched; a red mark on a paper sheet is not a bank debit.
@@ -53,6 +65,6 @@ export function registerPaidCheck(db,job,now=new Date()){
 }
 export function applyPrivatePaidCheck(db,payload=process.env.FINANCE_PAID_CHECK_JOB){
  if(!payload)return null;
- try{const job=JSON.parse(decryptDocument(Buffer.from(payload,'base64')).toString()),result=job.kind==='missing-check-registration-v1'?registerMissingChecks(db,job):registerPaidCheck(db,job);console.info('[finance] Paid check result '+job.id+'|'+encryptDocument(Buffer.from(JSON.stringify(result))).toString('base64'));return result;}
+ try{const job=JSON.parse(decryptDocument(Buffer.from(payload,'base64')).toString()),result=job.kind==='missing-check-registration-v1'?registerMissingChecks(db,job):job.kind==='paid-check-batch-v1'?registerPaidChecks(db,job):registerPaidCheck(db,job);console.info('[finance] Paid check result '+job.id+'|'+encryptDocument(Buffer.from(JSON.stringify(result))).toString('base64'));return result;}
  catch{console.error('[finance] Paid check registration stopped: review encrypted job and existing check');return {failed:true};}
 }
