@@ -3,11 +3,22 @@ import {initFinanceDb,passwordHash,passwordMatches,financeDay} from '../src/fina
 import {initFinanceOperationsDb} from '../src/finance-operations-db.js';import {initProfileAccess} from '../src/finance-profile-access.js';
 import {recoverStaffAccess,applyPrivateArrivals} from '../src/finance-staff-support.js';
 import {initStaffClock,correctEmployeeArrival,clockRange} from '../src/finance-staff-clock.js';import {encryptDocument} from '../src/finance-ai.js';
-import {registerPaidCheck} from '../src/finance-check-support.js';
+import {registerPaidCheck,registerMissingChecks} from '../src/finance-check-support.js';
 import {recordedAccountBalance} from '../src/finance-check-ledger.js';
 import {initRetail} from '../src/finance-retail.js';
 function fixture(t){process.env.FINANCE_DOCUMENT_KEY='staff-support-fixture-key-32characters';process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT='2026-11-10T09:00:00-05:00';const db=new Database(':memory:');initFinanceDb(db);initFinanceOperationsDb(db);initProfileAccess(db,{seedAccounts:false});for(const [name,role] of [['marlon','owner'],['belen','collector']])db.prepare('INSERT INTO finance_members(name,username,password_hash,role,business_ids,unit_ids) VALUES (?,?,?,?,?,?)').run(name,name,passwordHash('OldPass8'),role,'["marjorie"]','["marjorie-bosque"]');t.after(()=>{db.close();delete process.env.FINANCE_DOCUMENT_KEY;delete process.env.FINANCE_TEAM_PASSWORD_CHANGE_AT;});return db;}
 const job=()=>({kind:'staff-access-recovery-v1',id:crypto.randomUUID(),owner:'marlon',username:'belen',password:'NewPass89',expires_at:new Date(Date.now()+60000).toISOString()});
+
+test('missing paper checks are added once without clearing or changing balances and existing checks',t=>{
+ const db=fixture(t),id=Number(db.prepare("INSERT INTO finance_accounts(name,bank,kind,last_four,opening_cents,opening_date) VALUES ('Guayaquil · Corriente','Guayaquil','bank','0969',100000,'2026-01-01')").run().lastInsertRowid);
+ const j={kind:'missing-check-registration-v1',id:crypto.randomUUID(),owner:'marlon',expires_at:new Date(Date.now()+60000).toISOString(),account_id:id,account_suffix:'0969',debit_balance:false,checks:[{number:'222',payee:'Persona A',amount_cents:32796,due_day:'2026-11-22',status:'cleared'},{number:'229',payee:'Persona B',amount_cents:69676,due_day:'2027-02-14'}]};
+ const r=registerMissingChecks(db,j);assert.equal(r.added.length,2);assert.equal(r.delta_cents,0);assert.equal(r.balance_after_cents,100000);assert.ok(r.added.every(c=>c.status==='pending'));assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_bank_transactions').get().n,0);
+ assert.equal(registerMissingChecks(db,j).duplicate,true);
+ db.prepare("UPDATE finance_checks SET status='cleared' WHERE number='222'").run();const before=db.prepare('SELECT * FROM finance_checks ORDER BY number').all();
+ const replay=registerMissingChecks(db,{...j,id:crypto.randomUUID(),checks:[{...j.checks[0],number:'000222',amount_cents:1},j.checks[1]]});assert.equal(replay.added.length,0);assert.equal(replay.conflicts.length,1);assert.equal(replay.existing.length,1);assert.deepEqual(db.prepare('SELECT * FROM finance_checks ORDER BY number').all(),before);
+ assert.throws(()=>registerMissingChecks(db,{...j,id:crypto.randomUUID(),debit_balance:true}));assert.throws(()=>registerMissingChecks(db,{...j,id:crypto.randomUUID(),owner:'belen'}));assert.throws(()=>registerMissingChecks(db,{...j,id:crypto.randomUUID(),account_suffix:'9999'}));assert.throws(()=>registerMissingChecks(db,{...j,id:crypto.randomUUID(),checks:[j.checks[0],{...j.checks[0],number:'00222'}]}));
+ assert.throws(()=>registerMissingChecks(db,{...j,id:crypto.randomUUID(),checks:[{...j.checks[0],number:'230'},{...j.checks[1],number:'231',amount_cents:-1}]}));assert.equal(db.prepare('SELECT COUNT(*) n FROM finance_checks').get().n,2);
+});
 
 test('individual historical arrival preserves exit and other staff, recomputes lateness and runs once',t=>{
  const db=fixture(t);initRetail(db);initStaffClock(db);const day='2026-11-26',owner={username:'marlon',role:'owner'},now=new Date('2026-11-27T16:00:00Z');

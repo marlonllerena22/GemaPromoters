@@ -20,9 +20,9 @@ export function financeSupportCheck(db, payload = process.env.FINANCE_SUPPORT_CH
     if(job.kind==='checking-balance-v1'){
       const key=`support-check:${job.id}:checking-balance-v1`;if(privateSetting(db,key))return null;
       const accounts=db.prepare("SELECT * FROM finance_accounts WHERE active=1 AND bank LIKE '%Guayaquil%' AND name LIKE '%Corriente%'").all().map(a=>({
-        id:a.id,balance_cents:recordedAccountBalance(db,a),verified_at:a.verified_at,verified_cents:a.verified_cents,
+        id:a.id,name:a.name,bank:a.bank,last_four:a.last_four,balance_cents:recordedAccountBalance(db,a),verified_at:a.verified_at,verified_cents:a.verified_cents,
         checkpoints:db.prepare('SELECT * FROM finance_balance_checkpoints WHERE account_id=? ORDER BY as_of_at DESC LIMIT 5').all(a.id),
-        checks:db.prepare("SELECT id,number,amount_cents,status,cleared_bank_id,manual_cleared_day,cleared_at,updated_at FROM finance_checks WHERE account_id=? ORDER BY updated_at DESC LIMIT 100").all(a.id),
+        checks:db.prepare("SELECT id,number,payee,due_day,amount_cents,status,needs_review,review_note,version,cleared_bank_id,manual_cleared_day,cleared_at,updated_at FROM finance_checks WHERE account_id=? ORDER BY due_day,CAST(number AS INTEGER)").all(a.id),
         bank:db.prepare('SELECT id,day,occurred_at,created_at,amount_cents,import_source FROM finance_bank_transactions WHERE account_id=? AND day>=date(?,\'-2 days\') ORDER BY id DESC LIMIT 100').all(a.id,financeDay()),
       }));
       const result={job_id:job.id,checked_at:new Date().toISOString(),accounts};
