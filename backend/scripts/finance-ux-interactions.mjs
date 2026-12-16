@@ -27,13 +27,14 @@ try{
  db.prepare("INSERT INTO finance_movements(business_id,kind,amount_cents,day,category,counterparty,description,created_by,evidence_id) VALUES ('producalza','income',4800,?,'Abono de pedido','Cliente de prueba','Depósito recibido','normita',?)").run(financeDay(),evidenceId);
  await page.setViewportSize({width:390,height:844});await login('marlon');
  const inbox=page.locator('.gf-home-pending');
- assert.equal(await inbox.locator('.gf-home-pending-card').count(),4);
+ assert.equal(await inbox.locator('.gf-home-task').count(),2);
  assert.equal(await inbox.getByRole('button',{name:/Por pagar/}).getAttribute('aria-pressed'),'true');
  assert.equal(await inbox.getByText('Cliente de prueba',{exact:true}).count(),0);
- await inbox.getByRole('button',{name:'Ver los 6 pendientes'}).click();assert.equal(await inbox.locator('.gf-home-pending-card').count(),6);
- await inbox.getByRole('button',{name:/Por confirmar/}).click();assert.equal(await inbox.locator('.gf-home-pending-card').count(),1);assert.equal(await inbox.getByText('Cliente de prueba',{exact:true}).count(),1);
- await inbox.getByRole('button',{name:/Por pagar/}).click();assert.equal(await inbox.locator('.gf-home-pending-card').count(),4);
- assert.ok((await inbox.getByText('Solicitado por Normita',{exact:true}).count())>0);passed.push('separate outgoing and incoming queues, requester shown, bounded preview and expansion');
+ await inbox.getByRole('button',{name:'Ver todos (7)'}).click();assert.equal(await page.getByRole('dialog').locator('.gf-home-task').count(),6);await page.getByRole('dialog').getByRole('button',{name:'Cerrar ventana'}).click();
+ await inbox.getByRole('button',{name:/Por confirmar/}).click();assert.equal(await inbox.locator('.gf-home-task').count(),1);assert.equal(await inbox.getByText('Cliente de prueba',{exact:true}).count(),1);
+ await inbox.getByRole('button',{name:/Por pagar/}).click();assert.equal(await inbox.locator('.gf-home-task').count(),2);
+ assert.ok((await inbox.getByText('Pide: Normita',{exact:true}).count())>0);passed.push('separate outgoing and incoming queues, requester shown, two-row preview and full inbox');
+ await inbox.locator('.gf-home-task').first().click();dialog=page.getByRole('dialog');await dialog.getByRole('heading',{name:'Petición de pago'}).waitFor();await dialog.getByText('Solicitado por',{exact:false}).waitFor();await dialog.getByRole('button',{name:'Cerrar ventana'}).click();passed.push('compact request opens original payment detail');
  await page.getByRole('button',{name:'Ocultar cifras',exact:true}).click();assert.equal(await page.locator('.gf-home-hero>strong').evaluate(e=>getComputedStyle(e).filter),'blur(8px)');await page.getByRole('button',{name:'Mostrar cifras',exact:true}).click();passed.push('home respects amount privacy toggle');
  await page.getByRole('button',{name:'Registrar rápido',exact:true}).filter({visible:true}).first().click();dialog=page.getByRole('dialog');await dialog.getByRole('button',{name:/Ya pagué una solicitud/}).click();dialog=page.getByRole('dialog');await dialog.getByLabel('Buscar por persona, monto o motivo').fill('proveedor 3');assert.equal(await dialog.locator('.gf-upload-choices article').count(),1);await dialog.getByText('Proveedor 3',{exact:true}).waitFor();await dialog.getByRole('button',{name:'Cerrar ventana'}).click();passed.push('registration chooser and payment search open the right workflow');
  for(const viewport of [{width:360,height:640},{width:390,height:844},{width:844,height:390},{width:1440,height:900}]){await page.setViewportSize(viewport);await page.evaluate(()=>scrollTo(0,0));assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);await page.screenshot({path:out+'/home-'+viewport.width+'.png'});}

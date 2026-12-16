@@ -1,0 +1,72 @@
+/* Owner's compact home. Other profiles and report layouts are unchanged. */
+.gf-app .gf-home-launcher { max-width: 1050px; margin-inline: auto; }
+.gf-app .gf-home-launcher .gf-home-greeting { margin-bottom: 18px; }
+.gf-app .gf-home-launcher .gf-home-greeting h1 { margin: 4px 0 0; font-size: 27px; letter-spacing: -.7px; }
+.gf-app .gf-home-launcher .gf-home-greeting > div > span { color: #52645f; font-size: 12px; }
+.gf-app .gf-home-launcher .gf-home-greeting > button { min-width: 44px; min-height: 44px; border: 1px solid #dfe6e2; background: white; }
+.gf-app .gf-home-launcher .gf-home-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; background: #214f3d; border: 0; border-radius: 20px; padding: 21px 19px; margin: 0; color: white; }
+.gf-app .gf-home-launcher .gf-home-hero > div { display: grid; gap: 5px; }
+.gf-app .gf-home-launcher .gf-home-hero span { font-size: 14px; font-weight: 600; }
+.gf-app .gf-home-launcher .gf-home-hero small { color: #d0e2d7; font-size: 11px; }
+.gf-app .gf-home-launcher .gf-home-hero > strong { margin: 0; font-size: clamp(24px, 6.3vw, 32px); letter-spacing: -1px; color: white; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.gf-app .gf-home-tiles { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 16px 0; }
+.gf-app .gf-home-tiles > button { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 102px; padding: 12px 5px; border: 1px solid #e0e7e3; border-radius: 17px; background: white; color: #203b33; font: inherit; cursor: pointer; box-shadow: 0 2px 3px #203b3303; transition: border-color .15s, background .15s; }
+.gf-app .gf-home-tiles > button:hover { background: #f9fbfa; border-color: #91ac9c; }
+.gf-app .gf-home-tiles > button:active { background: #eef4f0; }
+.gf-app .gf-home-tiles strong { font-size: 13px; line-height: 1.2; font-weight: 650; }
+.gf-app .gf-home-tile-icon { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; }
+.gf-home-tile-icon.green { color: #235740; background: #e7f1e9; }
+.gf-home-tile-icon.blue { color: #315b80; background: #eaf1f9; }
+.gf-home-tile-icon.purple { color: #6a5087; background: #f0ebf7; }
+.gf-home-tile-icon.olive { color: #5d6634; background: #f0f2e5; }
+.gf-home-tile-icon.clay { color: #8a533b; background: #fbefe7; }
+.gf-home-tile-icon.neutral { color: #53625d; background: #eef1ef; }
+.gf-home-tile-icon > b { position: absolute; top: -5px; right: -8px; min-width: 19px; padding: 2px 4px; border: 2px solid white; border-radius: 12px; background: #805a20; color: white; font-size: 10px; }
+.gf-app .gf-home-status { display: flex; width: 100%; align-items: center; gap: 10px; padding: 12px; margin-bottom: 16px; border: 1px solid #dfe6e2; border-radius: 14px; background: #fff; color: #203b33; text-align: left; font: inherit; cursor: pointer; }
+.gf-home-status > span:nth-child(2) { flex: 1; display: grid; gap: 3px; min-width: 0; }
+.gf-home-status strong { font-size: 13px; }
+.gf-home-status small { font-size: 12px; color: #52645f; }
+.gf-home-status-icon { display: grid; place-items: center; width: 32px; flex-shrink: 0; }
+.gf-app .gf-home-status.needs-attention { border-color: #ead8b5; background: #fff9ef; }
+.gf-home-status.needs-attention .gf-home-status-icon { color: #805a20; }
+.gf-app .gf-home-launcher .gf-home-pending { padding: 16px 14px 10px; border-radius: 18px; }
+.gf-app .gf-home-launcher .gf-home-pending h2 { font-size: 17px; }
+.gf-app .gf-home-view-all { display: inline-flex; align-items: center; gap: 3px; min-height: 44px; padding: 5px; border: 0; background: transparent; color: #315b45; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.gf-app .gf-home-launcher .gf-home-tabs { margin-top: 12px; }
+.gf-app .gf-home-launcher .gf-home-tabs > button, .gf-app .gf-home-sheet .gf-home-tabs > button { min-height: 44px; }
+.gf-app .gf-home-task { display: flex; gap: 9px; align-items: center; width: 100%; min-height: 77px; padding: 14px 0; border: 0; border-bottom: 1px solid #edf0ee; border-radius: 0; background: transparent; color: #203b33; font: inherit; text-align: left; cursor: pointer; }
+.gf-home-task:last-child { border-bottom: 0; }
+.gf-home-task > svg { flex-shrink: 0; color: #61736b; }
+.gf-home-task-icon { display: grid; place-items: center; width: 32px; height: 36px; flex-shrink: 0; color: #52705e; }
+.gf-home-task-icon.receipt { color: #396486; }
+.gf-home-task-icon img { max-width: 30px; max-height: 30px; object-fit: contain; }
+.gf-home-task-person { display: grid; gap: 5px; min-width: 0; flex: 1; }
+.gf-home-task-person strong { font-size: 14px; line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.gf-home-task-person small { color: #52645f; font-size: 11px; overflow-wrap: anywhere; }
+.gf-home-task > b { font-size: 16px; white-space: nowrap; font-variant-numeric: tabular-nums; letter-spacing: -.3px; }
+.gf-app .gf-home-sheet .gf-modal-body { padding-top: 12px; }
+.gf-home-more-links { display: grid; gap: 8px; }
+.gf-home-more-links > button, .gf-home-more-links > a { display: flex; width: 100%; align-items: center; gap: 13px; min-height: 60px; padding: 13px; background: #f7f9f7; border: 1px solid #e1e8e3; border-radius: 12px; color: #294c3b; font: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.gf-home-more-links > button > span, .gf-home-more-links > a > span { flex: 1; min-width: 0; font-size: 15px; }
+.gf-home-more-links svg { flex-shrink: 0; }
+.gf-home-more-links .gr-attendance-shortcut { margin: 0; }
+.gf-home-more-links .gr-attendance-shortcut strong { font-size: 14px; }
+.gf-home-more-links .gr-attendance-shortcut small { font-size: 12px; color: #52645f; }
+.gf-home-sheet .gf-home-connections { margin-top: 16px; }
+.gf-home-sheet .gf-home-connections summary { padding: 14px 0; cursor: pointer; }
+.gf-home-funding-note { padding: 12px; background: #fff9ef; color: #73501e; border-radius: 10px; font-size: 14px; }
+.gf-values-hidden .gf-home-task > b, .gf-values-hidden .gf-home-funding-note { filter: blur(8px); user-select: none; }
+.gf-app .gf-home-tiles button:focus-visible, .gf-app .gf-home-status:focus-visible, .gf-app .gf-home-task:focus-visible, .gf-home-more-links > :focus-visible { outline: 3px solid #366c50; outline-offset: 3px; }
+@media (min-width: 1100px) {
+  .gf-app .gf-home-launcher { grid-template-columns: minmax(0,1.1fr) minmax(0,1fr); grid-template-rows: auto 1fr; gap: 0 24px; }
+  .gf-app .gf-home-launcher > .gf-home-pending { grid-column: 2; grid-row: 2; }
+  .gf-app .gf-home-launcher .gf-home-tiles > button { min-height: 116px; }
+}
+@media (max-width: 360px) {
+  .gf-app .gf-home-tiles { gap: 7px; }
+  .gf-app .gf-home-tiles strong { font-size: 12px; }
+  .gf-app .gf-home-launcher .gf-home-hero { padding: 16px 12px; }
+  .gf-app .gf-home-launcher .gf-home-hero > strong { font-size: 23px; }
+  .gf-app .gf-home-task { gap: 6px; }
+  .gf-home-task-icon { display: none; }
+}

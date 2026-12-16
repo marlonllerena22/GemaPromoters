@@ -1,17 +1,20 @@
 import {AttendanceShortcut} from './staff-clock.jsx';
-import {DeleteRequestButton} from './request-delete.jsx';
-import {RetailShortcut} from './retail-forms.jsx';
 import {IessLogo} from './iess.jsx';
 import React, { useState } from "react";
 import {
   ArrowRight,
+  Store,
+  Grid2X2,
+  Sparkles,
+  ReceiptText,
+  SlidersHorizontal,
+  Landmark,
   ArrowUpRight,
   Bell,
   Camera,
   CheckCircle2,
   ChevronRight,
   FileCheck2,
-  Mic,
   Upload,
   Wallet,
 } from "lucide-react";
@@ -25,6 +28,7 @@ import { DirectPaymentUpload } from "./payment-proof.jsx";
 import { BankNotificationsShortcut } from "./bank-notifications.jsx";
 import { LoanAlertsBar } from "./loans.jsx";
 import { FundingAlertBar } from "./funding.jsx";
+import "./home-launcher.css";
 
 export function PaymentUploadPicker({ onClose }) {
   const { data, open } = useFinance(),
@@ -66,250 +70,88 @@ export function PaymentUploadPicker({ onClose }) {
   );
 }
 export function OwnerHome() {
-  const { user, data, open, navigate } = useFinance(),
-    [selectedTab, setTab] = useState(null),
-    [expanded, setExpanded] = useState(false);
+  const { user, data, open, navigate } = useFinance();
+  const [selectedTab, setTab] = useState(null), [panel, setPanel] = useState(null);
   const requests = data.workflow?.queue || [];
-  const receipts = (data.receipt_inbox || []).filter(
-    (r) => pendingReceipt(r) && storeReceiptRoute(r)?.role !== "local-reviewer"
-  );
-  const p = data.liquidity,
-    total = requests.length + receipts.length;
-  const extra = data.review_counts || {};
-  const upcoming = p?.obligations || [];
+  const receipts = (data.receipt_inbox || []).filter(r => pendingReceipt(r) && storeReceiptRoute(r)?.role !== "local-reviewer");
+  const p = data.liquidity, extra = data.review_counts || {}, upcoming = p?.obligations || [];
+  const total = requests.length + receipts.length;
   const tab = selectedTab || (requests.length ? 'payment' : 'receipt');
+  const queue = (tab === 'payment' ? requests : receipts).map(r => ({kind: tab, r}));
   const connectionIssues = [
     data.mail_status?.last_error && 'Correo bancario',
     data.bank_reader_health && data.bank_reader_health.state !== 'ready' && 'Avisos del celular',
   ].filter(Boolean);
-  const queue = [
-    ...requests.map((r) => ({ kind: "payment", r })),
-    ...receipts.map((r) => ({ kind: "receipt", r })),
-  ].filter((item) => item.kind === tab);
-  return (
-    <div className="gf-owner-home">
-      <header className="gf-home-greeting">
-        <div>
-          <span>
-            {dateLabel(data.period.today, {
-              weekday: "long",
-              day: "numeric",
-              month: "long",
-            })}
-          </span>
-          <h1>Hola, {user.name.split(" ")[0]}.</h1>
-        </div>
-        <button
-          aria-label="Ver todos los pendientes"
-          onClick={() =>
-            document
-              .getElementById("gf-home-pending")
-              ?.scrollIntoView({ behavior: "smooth", block: "start" })
-          }
-        >
-          <Bell size={23} />
-          {total > 0 && <b>{total}</b>}
-        </button>
-      </header>
-      <div className="gf-home-overview"><section className="gf-home-hero">
-        <div className="gf-between">
-          <span>Fondos registrados · sin corriente</span>
-          <button onClick={() => navigate("cuentas")}>
-            Ver cuentas <ArrowRight size={16} />
-          </button>
-        </div>
+  const bankCount = (extra.bank_notifications || 0) + (extra.bank_received_unassigned || 0) + (extra.mail || 0);
+  const needsFunds = p?.shortfall_cents > 0 || data.loan_overview?.loans?.some(l => l.next && l.shortfall_cents > 0) || data.funding_overview?.accounts?.some(a => a.shortfall_now_cents > 0);
+  const attendanceCount = data.staff_attendance?.pending?.length || 0;
+  const act = fn => { setPanel(null); fn(); };
+  const shortcuts = [
+    {label:'Ya pagué', icon:Upload, tone:'green', action:() => open('upload-payment')},
+    {label:'Recibí dinero', icon:Camera, tone:'blue', action:() => open('quick', {mode:'receipt'})},
+    {label:'Gema', icon:Sparkles, tone:'purple', action:() => open('quick'), aria:'Gema: escribir o hablar'},
+    {label:'Cuentas', icon:Wallet, tone:'olive', action:() => navigate('cuentas')},
+    {label:'Locales', icon:Store, tone:'clay', action:() => navigate('locales')},
+    {label:'Más', icon:Grid2X2, tone:'neutral', action:() => setPanel('more'), aria:'Más accesos', count:attendanceCount},
+  ];
+  const tabs = <div className="gf-home-tabs" role="group" aria-label="Filtrar pendientes">
+    {[["payment", "Por pagar", requests.length], ["receipt", "Por confirmar", receipts.length]].map(([value,label,count]) =>
+      <button key={value} aria-pressed={tab === value} onClick={() => setTab(value)}>{label}<b>{count}</b></button>)}
+  </div>;
+  const rows = items => items.map(({kind,r}) => <button className="gf-home-task" key={kind+r.id}
+    onClick={() => act(() => open(kind === 'payment' ? 'pay-request' : 'receipt-review', {id:r.id}))}>
+    <span className={'gf-home-task-icon '+kind}>{r.request_kind === 'iess' ? <IessLogo/> : kind === 'payment' ? <ArrowUpRight size={20}/> : <FileCheck2 size={20}/>}</span>
+    <span className="gf-home-task-person"><strong>{r.counterparty}</strong><small>{kind === 'payment' ? 'Pide: ' : 'Envía: '}{(kind === 'payment' ? r.requester_name : r.creator_name) || r.created_by || 'Usuario no identificado'}</small></span>
+    <b>{money(kind === 'payment' ? r.remaining_cents : r.amount_cents)}</b><ChevronRight size={16}/>
+  </button>);
+  return <div className="gf-owner-home gf-home-launcher">
+    <header className="gf-home-greeting">
+      <div><span>{dateLabel(data.period.today, {weekday:'long', day:'numeric', month:'long'})}</span><h1>Hola, {user.name.split(' ')[0]}.</h1></div>
+    </header>
+    <div className="gf-home-overview">
+      <section className="gf-home-hero" aria-label="Resumen de fondos">
+        <div><span>Mis fondos</span><small>Sin cuenta corriente</small></div>
         <strong>{money(p?.cash_cents ?? data.summary.balance_cents)}</strong>
-        {p?.shortfall_cents > 0 && (
-          <button
-            className="gf-home-shortfall"
-            onClick={() => navigate("cheques")}
-          >
-            Falta cubrir {money(p.shortfall_cents)} <ChevronRight size={17} />
-          </button>
-        )}
       </section>
-      {!!connectionIssues.length && <button className="gf-sync-status" onClick={() => navigate('conexiones')}>
-        <Bell size={18}/><span><strong>Revisar conexión bancaria</strong><small>{connectionIssues.join(' y ')} · los saldos pueden estar desactualizados</small></span><ChevronRight size={18}/>
-      </button>}
-      <section className="gf-home-actions" aria-label="Accesos rápidos">
-        <button onClick={() => open("upload-payment")}>
-          <span className="gf-action-main">
-            <Upload size={24} />
-          </span>
-          <strong>Ya pagué</strong>
-          <small>Subir comprobante</small>
-        </button>
-        <button onClick={() => open("quick", { mode: "receipt" })}>
-          <span>
-            <Camera size={24} />
-          </span>
-          <strong>Recibí dinero</strong>
-          <small>Subir depósito</small>
-        </button>
-        <button onClick={() => open("quick")}>
-          <span>
-            <Mic size={24} />
-          </span>
-          <strong>Hablar con Gema</strong>
-          <small>Escribir o hablar</small>
-        </button>
-        {user.request_payments&&<button onClick={() => open("quick", { mode: "request" })}>
-          <span>
-            <ArrowUpRight size={24} />
-          </span>
-          <strong>Pedir pago</strong>
-          <small>Contacto y monto</small>
-        </button>}
-      </section>
-      </div>
-      <section className="gf-home-pending" id="gf-home-pending">
-        <div className="gf-between">
-          <h2>Tu bandeja</h2>
-          <span>{total} {total===1?'pendiente':'pendientes'}</span>
-        </div>
-        <div
-          className="gf-home-tabs"
-          role="group"
-          aria-label="Filtrar pendientes"
-        >
-          {[
-            ["payment", "Por pagar", requests.length],
-            ["receipt", "Por confirmar", receipts.length],
-          ].map(([value, label, count]) => (
-            <button
-              key={value}
-              aria-pressed={tab === value}
-              onClick={() => { setTab(value); setExpanded(false); }}
-            >
-              {label}
-              <b>{count}</b>
-            </button>
-          ))}
-        </div>
-        <p className="gf-queue-context">{tab === 'payment' ? 'Solicitudes de dinero que debes transferir.' : 'Depósitos de clientes que necesitan tu revisión.'}</p>
-        {!queue.length ? (
-          <div className="gf-home-empty">
-            <CheckCircle2 size={29} />
-            <span>
-              {total
-                ? (tab === 'payment' ? "No tienes pagos pendientes." : "No tienes depósitos por confirmar.")
-                : "Todo al día en esta bandeja."}
-            </span>
-          </div>
-        ) : (
-          queue.slice(0, expanded ? queue.length : 4).map(({ kind, r }) => (
-            <article className="gf-home-pending-card" key={kind + r.id}>
-              <button
-                className="gf-home-pending-open"
-                onClick={() =>
-                  open(kind === "payment" ? "pay-request" : "receipt-review", {
-                    id: r.id,
-                  })
-                }
-              >
-                <span className={`gf-home-pending-icon ${kind}`}>
-                  {kind === "payment" ? (
-                    <ArrowUpRight size={21} />
-                  ) : (
-                    <FileCheck2 size={21} />
-                  )}
-                </span>
-                <span>
-                  <small>
-                    {kind === "payment"
-                      ? "Transferencia solicitada"
-                      : "Depósito por confirmar"}
-                  </small>
-                  {r.request_kind==='iess'&&<IessLogo/>}<strong>{r.counterparty}</strong>
-                  <small className="gf-request-author">{kind === "payment"?"Solicitado por ":"Enviado por "}{(kind === "payment"?r.requester_name:r.creator_name) || r.created_by || 'Usuario no identificado'}</small>
-                  <span>
-                    {kind === "payment"
-                      ? r.description
-                      : null}
-                  </span>
-                </span>
-                <b>
-                  {money(
-                    kind === "payment" ? r.remaining_cents : r.amount_cents
-                  )}
-                </b>
-                <ChevronRight size={17} />
-              </button>
-              <footer>
-                {kind === "payment" ? (
-                  <><DirectPaymentUpload request={r} /><DeleteRequestButton request={r}/></>
-                ) : (
-                  <Button
-                    icon={CheckCircle2}
-                    onClick={() => open("receipt-review", { id: r.id })}
-                  >
-                    Revisar depósito
-                  </Button>
-                )}
-              </footer>
-            </article>
-          ))
-        )}
-        {queue.length > 4 && <button className="gf-show-queue" onClick={() => setExpanded(!expanded)}>{expanded ? 'Mostrar menos' : `Ver los ${queue.length} pendientes`} <ChevronRight size={16}/></button>}
-      </section>
-      <div className="gf-home-secondary"><section className="gf-home-followup" aria-label="Seguimiento bancario y vencimientos">
-        {!!upcoming.length && (
-          <button
-            className="gf-home-reminder"
-            onClick={() => open('upcoming-payments')}
-          >
-            <Wallet size={21} />
-            <span>
-              <strong>Próximos compromisos</strong>
-              <small>
-                {upcoming.length} pagos · hasta {dateLabel(p.horizon_day)}
-              </small>
-            </span>
-            <b>{money(p.commitments_cents)}</b>
-            <ChevronRight size={18} />
-          </button>
-        )}
-        {extra.bank_notifications > 0 && (
-          <button
-            className="gf-home-reminder"
-            onClick={() => navigate("conexiones")}
-          >
-            <Bell size={21} />
-            <span>
-              <strong>Avisos bancarios por revisar</strong>
-              <small>
-                {extra.bank_notifications} avisos detectados en el celular
-              </small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
-        )}
-        {extra.bank_received_unassigned>0&&<button className="gf-home-reminder" onClick={()=>navigate('conexiones')}><Wallet size={21}/><span><strong>Ingresos recibidos por asociar</strong><small>{extra.bank_received_unassigned} ingresos · esperando datos de la cuenta</small></span><ChevronRight size={18}/></button>}
-        {extra.mail > 0 && (
-          <button
-            className="gf-home-reminder"
-            onClick={() => open("mail-inbox")}
-          >
-            <FileCheck2 size={21} />
-            <span>
-              <strong>Correos bancarios por revisar</strong>
-              <small>{extra.mail} avisos pendientes</small>
-            </span>
-            <ChevronRight size={18} />
-          </button>
-        )}
-      </section>
-      <LoanAlertsBar />
-      <FundingAlertBar />
-      <section className="gf-home-management" aria-label="Locales y asistencia"><h2>Gestionar locales</h2><div className="gf-overview-shortcuts"><RetailShortcut/><AttendanceShortcut/></div></section>
-      <details className="gf-home-connections">
-        <summary>Avisos y conexiones del celular</summary>
-        <PushEnrollment />
-        <BankNotificationsShortcut />
-      </details>
-      </div>
+      <nav className="gf-home-tiles" aria-label="Accesos rápidos">
+        {shortcuts.map(({label,icon:Icon,tone,action,aria,count}) => <button key={label} onClick={action} aria-label={aria}>
+          <span className={'gf-home-tile-icon '+tone}><Icon size={25} strokeWidth={1.8} aria-hidden="true"/>{count > 0 && <b aria-label={`${count} jornadas por revisar`}>{count}</b>}</span><strong>{label}</strong>
+        </button>)}
+      </nav>
+      <button className={'gf-home-status'+(needsFunds || connectionIssues.length ? ' needs-attention' : '')} onClick={() => setPanel('followup')}>
+        <span className="gf-home-status-icon"><Landmark size={21}/></span><span><strong>Bancos y vencimientos</strong><small>{needsFunds ? 'Hay pagos que necesitan fondos' : connectionIssues.length ? 'Revisar conexión bancaria' : bankCount ? `${bankCount} avisos por revisar` : upcoming.length ? `${upcoming.length} próximos pagos` : 'Ver avisos, cheques y préstamos'}</small></span><ChevronRight size={18}/>
+      </button>
     </div>
-  );
+    <section className="gf-home-pending" id="gf-home-pending" aria-label="Pendientes de hoy">
+      <div className="gf-between"><h2>Para resolver</h2>{total > 2 ? <button className="gf-home-view-all" onClick={() => setPanel('pending')}>Ver todos ({total}) <ChevronRight size={15}/></button> : <span>{total} pendientes</span>}</div>
+      {tabs}
+      {queue.length ? <div className="gf-home-task-list">{rows(queue.slice(0,2))}</div> : <div className="gf-home-empty"><CheckCircle2 size={25}/><span>{total ? tab === 'payment' ? 'Sin pagos pendientes' : 'Sin depósitos pendientes' : 'Todo al día'}</span></div>}
+    </section>
+    {panel === 'pending' && <Modal title="Tus pendientes" onClose={() => setPanel(null)} className="gf-home-sheet">{tabs}<div className="gf-home-task-list">{rows(queue)}</div>{!queue.length && <p>No hay pendientes en esta bandeja.</p>}</Modal>}
+    {panel === 'more' && <Modal title="Más accesos" onClose={() => setPanel(null)} className="gf-home-sheet">
+      <div className="gf-home-more-links">
+        <button onClick={() => act(() => open('expense'))}><ReceiptText/><span>Registrar gasto</span><ChevronRight size={18}/></button>
+        <button onClick={() => act(() => open('quick-balance'))}><SlidersHorizontal/><span>Actualizar saldo</span><ChevronRight size={18}/></button>
+        {user.request_payments && <button onClick={() => act(() => open('quick', {mode:'request'}))}><ArrowUpRight/><span>Pedir pago</span><ChevronRight size={18}/></button>}
+        <AttendanceShortcut/>
+        <button onClick={() => act(() => navigate('reportes'))}><FileCheck2/><span>Reportes</span><ChevronRight size={18}/></button>
+        <button onClick={() => act(() => navigate('conexiones'))}><Landmark/><span>Conexiones bancarias</span><ChevronRight size={18}/></button>
+      </div>
+      <details className="gf-home-connections"><summary>Avisos del celular</summary><PushEnrollment/><BankNotificationsShortcut/></details>
+    </Modal>}
+    {panel === 'followup' && <Modal title="Bancos y vencimientos" onClose={() => setPanel(null)} className="gf-home-sheet">
+      {!!connectionIssues.length && <button className="gf-sync-status" onClick={() => act(() => navigate('conexiones'))}><Bell size={18}/><span><strong>Revisar conexión bancaria</strong><small>{connectionIssues.join(' y ')} · los saldos pueden estar desactualizados</small></span><ChevronRight size={18}/></button>}
+      <div className="gf-home-followup">
+        {!!upcoming.length && <button className="gf-home-reminder" onClick={() => act(() => open('upcoming-payments'))}><Wallet size={21}/><span><strong>Próximos compromisos</strong><small>{upcoming.length} pagos · hasta {dateLabel(p.horizon_day)}</small></span><b>{money(p.commitments_cents)}</b><ChevronRight size={18}/></button>}
+        {extra.bank_notifications > 0 && <button className="gf-home-reminder" onClick={() => act(() => navigate('conexiones'))}><Bell size={21}/><span><strong>Avisos bancarios por revisar</strong><small>{extra.bank_notifications} avisos del celular</small></span><ChevronRight size={18}/></button>}
+        {extra.bank_received_unassigned > 0 && <button className="gf-home-reminder" onClick={() => act(() => navigate('conexiones'))}><Wallet size={21}/><span><strong>Ingresos por asociar</strong><small>{extra.bank_received_unassigned} ingresos sin cuenta</small></span><ChevronRight size={18}/></button>}
+        {extra.mail > 0 && <button className="gf-home-reminder" onClick={() => act(() => open('mail-inbox'))}><FileCheck2 size={21}/><span><strong>Correos bancarios</strong><small>{extra.mail} por revisar</small></span><ChevronRight size={18}/></button>}
+      </div>
+      <LoanAlertsBar/><FundingAlertBar/>
+      {p?.shortfall_cents > 0 && <p className="gf-home-funding-note">Falta cubrir {money(p.shortfall_cents)} de los compromisos registrados.</p>}
+      <div className="gf-home-more-links"><button onClick={() => act(() => navigate('cheques'))}><FileCheck2/><span>Chequera</span><ChevronRight size={18}/></button><button onClick={() => act(() => navigate('prestamos'))}><Wallet/><span>Préstamos</span><ChevronRight size={18}/></button></div>
+    </Modal>}
+  </div>;
 }
 
 export function UpcomingPayments({onClose}) {
