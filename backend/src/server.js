@@ -16,7 +16,6 @@ import {
   registerProducalzaRoutes
 } from './producalza-routes.js';
 import { registerRenjiRoutes } from './renji-routes.js';
-import { recoverRenjiAccount } from './renji-account-maintenance.js';
 import { registerTicketingRoutes } from './ticketing-routes.js';
 import { startTicketingTrackingWorker } from './ticketing-tracking.js';
 import { registerMarjoriePromotersRoutes } from './marjorie-promoters-routes.js';
@@ -29,8 +28,6 @@ import { findContentStudioSellerForLogin, findContentStudioUserForLogin } from '
 
 dotenv.config();
 initDb();
-try { console.log('[renji-account-maintenance]', recoverRenjiAccount(db)); }
-catch { console.error('[renji-account-maintenance] failed; no credentials logged'); }
 startTicketingTrackingWorker(db);
 
 const __filename = fileURLToPath(import.meta.url);
