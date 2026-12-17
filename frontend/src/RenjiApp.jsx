@@ -41,12 +41,12 @@ function renjiItemDetail(order) {
     : [...(order.stock_items || []), ...(order.production_items || [])];
   if (catalogItems.length > 1 || catalogItems.some((item) => item.product_name || item.color)) {
     return catalogItems.map((item, index) =>
-      `${index + 1}. ${item.product_name || 'Pantalon baggy'} - ${item.color || ''} - Talla ${item.size}`
+      `${index + 1}. ${item.product_name || 'Pantalon baggy'}${item.color ? ` - ${item.color}` : ''} - Talla ${item.size}${Number(item.quantity) > 1 ? ` x${item.quantity}` : ''}`
     ).join(' / ');
   }
   const hoodieSize = order.hoodie_size || order.size || 'M';
   const pantsSize = order.pants_size || order.size || 'M';
-  if (order.product_id) return `${order.product_name || 'Pantalon baggy'} - ${order.color} - Talla ${pantsSize}`;
+  if (order.product_id) return `${order.product_name || 'Pantalon baggy'}${order.color ? ` - ${order.color}` : ''} - Talla ${order.selection_type === 'hoodie' ? hoodieSize : pantsSize}`;
   if (order.selection_type === 'set') {
     return `Hoodie ${hoodieSize} + Pantalon ${pantsSize}`;
   }
@@ -111,6 +111,12 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
   const [productPanelOpen, setProductPanelOpen] = useState(false);
   const [editingProductId, setEditingProductId] = useState(null);
   const [productForm, setProductForm] = useState(emptyProduct);
+  const [workspace, setWorkspace] = useState('orders');
+  const [search, setSearch] = useState('');
+  const [orderStatus, setOrderStatus] = useState('all');
+  const [page, setPage] = useState(1);
+  const normalizeSearch = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const matchesSearch = record => normalizeSearch([record.customer_name, record.customer_phone, record.customer_cedula, record.customer_email, record.customer_city, record.order_number, record.id, renjiItemDetail(record)].join(' ')).includes(normalizeSearch(search.trim()));
   const [orderLaunchFilter, setOrderLaunchFilter] = useState('all');
   const [orderShippingFilter, setOrderShippingFilter] = useState('all');
   const [guideLaunchFilter, setGuideLaunchFilter] = useState('all');
@@ -146,22 +152,35 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
     () => (overview.orders || []).filter((order) => (
       (orderLaunchFilter === 'all' || order.launch_id === orderLaunchFilter)
       && (orderShippingFilter === 'all' || order.shipping_status === orderShippingFilter)
+      && matchesSearch(order)
+      && (orderStatus === 'all' || (orderStatus === 'pending' && order.payment_status !== 'paid')
+        || (orderStatus === 'ready' && canGenerateGuide(order) && order.shipping_status !== 'sent')
+        || (orderStatus === 'sent' && order.shipping_status === 'sent'))
     )),
-    [overview.orders, orderLaunchFilter, orderShippingFilter]
+    [overview.orders, orderLaunchFilter, orderShippingFilter, search, orderStatus]
   );
 
   const guideSelectableOrders = useMemo(
     () => (overview.orders || []).filter((order) => (
       (guideLaunchFilter === 'all' || order.launch_id === guideLaunchFilter)
       && (guideShippingFilter === 'all' || order.shipping_status === guideShippingFilter)
+      && matchesSearch(order)
     )).sort((a, b) => {
       if (a.shipping_status !== b.shipping_status) {
         return a.shipping_status === 'sent' ? 1 : -1;
       }
       return String(a.customer_name || '').localeCompare(String(b.customer_name || ''));
     }),
-    [overview.orders, guideLaunchFilter, guideShippingFilter]
+    [overview.orders, guideLaunchFilter, guideShippingFilter, search]
   );
+
+  const filteredRegistrations = (overview.registrations || []).filter(record => matchesSearch(record) && (orderLaunchFilter === 'all' || record.launch_id === orderLaunchFilter));
+  const listCount = workspace === 'registrations' ? filteredRegistrations.length : workspace === 'guides' ? guideSelectableOrders.length : filteredOrders.length;
+  const pageCount = Math.max(1, Math.ceil(listCount / 8));
+  const currentPage = Math.min(page, pageCount);
+  const pageRows = rows => rows.slice((currentPage - 1) * 8, currentPage * 8);
+  useEffect(() => { setPage(1); }, [search, workspace, orderStatus, orderLaunchFilter, orderShippingFilter, guideLaunchFilter, guideShippingFilter]);
+  const pagination = <div className="renji-pagination"><span>{listCount} resultados · Página {currentPage} de {pageCount}</span><div><button disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}>Anterior</button><button disabled={currentPage === pageCount} onClick={() => setPage(currentPage + 1)}>Siguiente</button></div></div>;
 
   const stockByType = useMemo(() => {
     const grouped = { hoodie: {}, pants: {} };
@@ -480,7 +499,15 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
         <div className="empty-state">Cargando Renji...</div>
       ) : (
         <>
-          <section className="renji-summary">
+          <nav className="renji-workspace-nav" aria-label="Secciones de RENJI">
+            {[['orders','Pedidos',overview.orders?.length || 0],['registrations','Por confirmar',overview.registrations?.length || 0],['guides','Guías',null],['products','Productos y stock',null],['production','Producción',overview.summary.production_orders || 0],['links','Enlaces',null]].map(([id,label,count]) => <button key={id} aria-pressed={workspace === id} className={workspace === id ? 'active' : ''} onClick={() => { setWorkspace(id); setSalePanelOpen(false); }}>{label}{count !== null && <b>{count}</b>}</button>)}
+          </nav>
+          {['orders','registrations','guides'].includes(workspace) && <section className="renji-order-search">
+            <label>Buscar cliente o pedido<input type="search" placeholder="Nombre, teléfono, cédula o pedido" value={search} onChange={event => setSearch(event.target.value)} /></label>
+            <button className="renji-secondary" onClick={() => { setSearch(''); setOrderStatus('all'); setOrderLaunchFilter('all'); setOrderShippingFilter('all'); setGuideLaunchFilter('all'); setGuideShippingFilter('all'); }}>Limpiar filtros</button>
+            <button className="renji-primary" onClick={() => { resetOrderForm(); setSalePanelOpen(true); }}>+ Registrar pedido</button>
+          </section>}
+          <section hidden={workspace !== 'products'} className="renji-summary">
             <article><Shirt size={22} /><span>Prendas vendidas</span><strong>{overview.summary.sold_garments || 0}</strong></article>
             <article><WalletCards size={22} /><span>Pedidos pagados</span><strong>{overview.summary.paid_orders || 0}</strong></article>
             <article><Truck size={22} /><span>Pendientes de envio</span><strong>{overview.summary.pending_shipping || 0}</strong></article>
@@ -488,21 +515,21 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
             <article><Shirt size={22} /><span>En produccion</span><strong>{overview.summary.production_items || 0}</strong></article>
           </section>
 
-          <section className="renji-panel renji-link-card">
+          <section hidden={workspace !== 'links'} className="renji-panel renji-link-card">
             <div>
               <strong>Tienda y catálogo público</strong>
               <span>{storeLink}</span>
             </div>
             <button className="renji-secondary" onClick={() => navigator.clipboard.writeText(storeLink).then(() => loadOverview('Enlace de la tienda copiado'))}><Copy size={16} />Copiar enlace</button>
           </section>
-          <section className="renji-panel renji-link-card">
+          <section hidden={workspace !== 'links'} className="renji-panel renji-link-card">
             <div>
               <strong>Enlace para clientes cancelados</strong>
               <span>{publicLink}</span>
             </div>
             <button className="renji-secondary" onClick={copyPublicLink}><Copy size={16} />Copiar enlace</button>
           </section>
-          <section className="renji-panel renji-link-card">
+          <section hidden={workspace !== 'links'} className="renji-panel renji-link-card">
             <div>
               <strong>Enlace para clientes que separaron</strong>
               <span>{separationLink}</span>
@@ -510,8 +537,8 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
             <button className="renji-secondary" onClick={copySeparationLink}><Copy size={16} />Copiar enlace</button>
           </section>
 
-          <section className="renji-grid">
-            <article className={`renji-panel renji-collapsible renji-product-manager ${productPanelOpen ? 'open' : ''}`}>
+          <section hidden={workspace !== 'products' && !salePanelOpen} className="renji-grid">
+            <article hidden={workspace !== 'products'} className={`renji-panel renji-collapsible renji-product-manager ${productPanelOpen ? 'open' : ''}`}>
               <button className="renji-collapsible-trigger" type="button" onClick={() => setProductPanelOpen(!productPanelOpen)}>
                 <span><Shirt size={18} />{editingProductId ? 'Editar producto' : 'Crear producto'}</span>
                 <small>Foto, precio, lanzamiento y stock de todas las tallas en un solo lugar.</small>
@@ -536,7 +563,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 {editingProductId && <button className="renji-secondary span-2" type="button" onClick={() => { setEditingProductId(null); setProductForm(emptyProduct); }}>Cancelar edición</button>}
               </form>}
             </article>
-            <article className={`renji-panel renji-collapsible ${salePanelOpen ? 'open' : ''}`}>
+            <article hidden={!salePanelOpen} className={`renji-panel renji-collapsible ${salePanelOpen ? 'open' : ''}`}>
               <button className="renji-collapsible-trigger" type="button" onClick={() => setSalePanelOpen(!salePanelOpen)}>
                 <span><Edit3 size={18} />{editingRegistrationId ? 'Editar registro por confirmar' : editingOrderId ? 'Editar venta' : 'Registrar venta'}</span>
                 <small>Datos del cliente, prenda, pago y estado de produccion.</small>
@@ -615,7 +642,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
               )}
             </article>
 
-            <article className={`renji-panel renji-collapsible ${stockPanelOpen ? 'open' : ''}`}>
+            <article hidden={workspace !== 'products'} className={`renji-panel renji-collapsible ${stockPanelOpen ? 'open' : ''}`}>
               <button className="renji-collapsible-trigger stock" type="button" onClick={() => setStockPanelOpen(!stockPanelOpen)}>
                 <span><PackagePlus size={18} />Ingresar stock</span>
                 <small>Agrega prendas por tipo, talla y cantidad en un solo movimiento.</small>
@@ -660,7 +687,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
             </article>
           </section>
 
-          <section className="renji-panel">
+          <section hidden={workspace !== 'products'} className="renji-panel">
             <div className="panel-title"><h3>Stock actual</h3></div>
             <div className="renji-admin-catalog">
               {(overview.catalog || []).map((product) => <article key={product.id}>
@@ -684,9 +711,9 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
             </div>
           </section>
 
-          <section className="renji-panel">
+          <section hidden={workspace !== 'registrations'} className="renji-panel">
             <div className="panel-title">
-              <h3>Registros por confirmar</h3>
+              <h3>Registros por confirmar</h3><label>Lanzamiento<select value={orderLaunchFilter} onChange={e => setOrderLaunchFilter(e.target.value)}><option value="all">Todos los lanzamientos</option>{(overview.launches || []).map(launch => <option key={launch.id} value={launch.id}>{launch.name}</option>)}</select></label>
             </div>
             <div className="renji-table-wrap">
               <table className="renji-table">
@@ -700,7 +727,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                   </tr>
                 </thead>
                 <tbody>
-                  {overview.registrations?.length ? overview.registrations.map((registration) => (
+                  {filteredRegistrations.length ? pageRows(filteredRegistrations).map((registration) => (
                     <tr key={registration.id}>
                       <td><strong>{registration.customer_name}</strong><small>{registration.customer_city} - {registration.customer_address}</small></td>
                       <td>{registration.customer_phone}<small>{registration.customer_instagram ? `@${registration.customer_instagram}` : 'Sin Instagram'}</small></td>
@@ -720,44 +747,30 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 </tbody>
               </table>
             </div>
+            {pagination}
           </section>
 
-          <section className="renji-panel">
+          <section hidden={workspace !== 'orders'} className="renji-panel">
             <div className="panel-title">
               <h3>Pedidos / clientes</h3>
-              <div className="renji-filters">
+              <details className="renji-extra-filters"><summary>Lanzamiento y envío{orderLaunchFilter !== 'all' || orderShippingFilter !== 'all' ? ' · Filtrado' : ''}</summary><div className="renji-filters">
                 <label>Lanzamiento<select value={orderLaunchFilter} onChange={(event) => setOrderLaunchFilter(event.target.value)}><option value="all">Todos los lanzamientos</option>{(overview.launches || []).map((launch) => <option key={launch.id} value={launch.id}>{launch.name}</option>)}</select></label>
                 <label>Envío<select value={orderShippingFilter} onChange={(event) => setOrderShippingFilter(event.target.value)}><option value="all">Enviados y no enviados</option><option value="not_sent">No enviados</option><option value="sent">Enviados</option></select></label>
-              </div>
+              </div></details>
             </div>
-            <div className="renji-table-wrap">
-              <table className="renji-table">
-                <thead>
-                  <tr>
-                    <th>Pedido</th>
-                    <th>Lanzamiento</th>
-                    <th>Cliente</th>
-                    <th>Prenda</th>
-                    <th>Fecha</th>
-                    <th>Pago</th>
-                    <th>Produccion</th>
-                    <th>Envio</th>
-                    <th>Acciones</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {filteredOrders.length ? filteredOrders.map((order) => (
-                    <tr key={order.id}>
-                      <td>{order.order_number}</td>
-                      <td><span className="renji-launch-badge">{order.launch_name}</span></td>
-                      <td><strong>{order.customer_name}</strong><small>{order.customer_city} - {order.customer_phone}{order.customer_instagram ? ` - @${order.customer_instagram}` : ''}</small></td>
-                      <td className={Number(order.size_edited || 0) ? 'renji-size-edited-cell' : ''}>
-                        {renjiItemDetail(order)}{order.stock_items?.length > 1 ? '' : ` x${order.quantity}`}
-                        {Number(order.size_edited || 0) ? <span className="renji-ed-badge">ED</span> : null}
-                      </td>
-                      <td>{ecuadorDateTime(order.created_at)}</td>
-                      <td>
-                        <span className={`renji-pill ${paymentClass(order)}`}>{paymentLabel(order)}</span>
+            <div className="renji-quick-status" aria-label="Filtrar pedidos">{[['all','Todos'],['ready','Listos para enviar'],['pending','Por cobrar'],['sent','Enviados']].map(([id,label]) => <button key={id} aria-pressed={orderStatus === id} className={orderStatus === id ? 'active' : ''} onClick={() => { setOrderStatus(id); setOrderShippingFilter('all'); }}>{label}</button>)}</div>
+            <div className="renji-order-cards">{pageRows(filteredOrders).map(order => <details className="renji-order-card" key={order.id}>
+              <summary><div><small>{order.order_number} · {order.customer_city}</small><strong>{order.customer_name}</strong><span>{renjiItemDetail(order)} · {order.quantity} prenda(s)</span></div><div className="renji-order-badges"><span className={`renji-pill ${paymentClass(order)}`}>{paymentLabel(order)}</span><span className={`renji-pill ${order.shipping_status}`}>{order.shipping_status === 'sent' ? 'Enviado' : 'Por enviar'}</span><small>Ver detalles y acciones <ChevronDown size={14}/></small></div></summary>
+              <div className="renji-order-detail"><dl>
+                <div><dt>Contacto</dt><dd>{order.customer_phone}<br/>{order.customer_email || 'Sin correo'}<br/>Cédula: {order.customer_cedula || 'Sin cédula'}{order.customer_instagram && <><br/>Instagram: @{order.customer_instagram}</>}</dd></div>
+                <div><dt>Dirección</dt><dd>{order.customer_city} · {order.customer_address}</dd></div>
+                <div><dt>Lanzamiento y fecha</dt><dd>{order.launch_name}<br/>{ecuadorDateTime(order.created_at)}</dd></div>
+                <div><dt>Producción</dt><dd>{productionLabel(order)}{Number(order.size_edited || 0) ? ' · Talla editada' : ''}</dd></div>
+              </dl>
+              {order.notes && <p>Observación: {order.notes}</p>}
+              {order.sent_at && <p>Enviado: {ecuadorDateTime(order.sent_at)}</p>}
+              {(order.production_status || 'ready') !== 'ready' && <p>{productionItemsText(order)}</p>}
+              <div className="renji-card-payment"><span className={`renji-pill ${paymentClass(order)}`}>{paymentLabel(order)}</span>
                         {Number(order.deposit_amount || 0) > 0 && <small>Deposito: {money(order.deposit_amount)}</small>}
                         {order.payment_status !== 'paid' && (
                           <div className="renji-inline-edit">
@@ -765,29 +778,22 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                             <button onClick={() => updatePendingAmount(order)}>Guardar</button>
                           </div>
                         )}
-                      </td>
-                      <td>
-                        <span className={`renji-pill production-${order.production_status || 'ready'}`}>{productionLabel(order)}</span>
-                        {(order.production_status || 'ready') !== 'ready' && <small>{productionItemsText(order)}</small>}
-                      </td>
-                      <td><span className={`renji-pill ${order.shipping_status}`}>{order.shipping_status === 'sent' ? 'Enviado' : 'No enviado'}</span>{order.sent_at && <small>{ecuadorDateTime(order.sent_at)}</small>}</td>
-                      <td>
-                        <div className="renji-actions">
+                      </div>
+              <div className="renji-actions">
                           {(order.stock_items?.length || 0) + (order.production_items?.length || 0) <= 1 && <button onClick={() => { setEditingOrderId(order.id); setEditingRegistrationId(null); setOrderForm(formFromRecord(order)); setSalePanelOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Edit3 size={15} />Editar</button>}
                           <button onClick={() => markPaid(order)} disabled={order.payment_status === 'paid'}><CheckCircle2 size={15} />Pagado</button>
                           {(order.production_status || 'ready') !== 'ready' && <button onClick={() => markProductionReady(order)}><CheckCircle2 size={15} />Listo</button>}
                           <button onClick={() => toggleShipping(order)}><Truck size={15} />{order.shipping_status === 'sent' ? 'No enviado' : 'Enviado'}</button>
                           <button onClick={() => deleteOrder(order)}><Trash2 size={15} />Eliminar</button>
                         </div>
-                      </td>
-                    </tr>
-                  )) : <tr><td colSpan="9">No hay pedidos que coincidan con estos filtros.</td></tr>}
-                </tbody>
-              </table>
-            </div>
+              <button className="renji-secondary" disabled={!canGenerateGuide(order)} onClick={() => { setSelectedGuideIds([order.id]); setSearch(order.order_number); setGuideLaunchFilter('all'); setGuideShippingFilter('all'); setWorkspace('guides'); }}><Printer size={15}/>Preparar guía</button>
+              </div>
+            </details>)}
+            {!filteredOrders.length && <div className="empty-state">No hay pedidos con estos filtros. Prueba otro nombre o limpia los filtros.</div>}</div>
+            {pagination}
           </section>
 
-          <section className="renji-panel">
+          <section hidden={workspace !== 'production'} className="renji-panel">
             <div className="panel-title">
               <h3>Produccion</h3>
             </div>
@@ -819,7 +825,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
             </div>
           </section>
 
-          <section className="renji-panel">
+          <section hidden={workspace !== 'guides'} className="renji-panel">
             <div className="panel-title">
               <h3>Guias de envio</h3>
               <div className="renji-guide-toolbar">
@@ -827,11 +833,11 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                   <label>Lanzamiento<select value={guideLaunchFilter} onChange={(event) => setGuideLaunchFilter(event.target.value)}><option value="all">Todos los lanzamientos</option>{(overview.launches || []).map((launch) => <option key={launch.id} value={launch.id}>{launch.name}</option>)}</select></label>
                   <label>Envío<select value={guideShippingFilter} onChange={(event) => setGuideShippingFilter(event.target.value)}><option value="all">Enviados y no enviados</option><option value="not_sent">No enviados</option><option value="sent">Enviados</option></select></label>
                 </div>
-                <button className="renji-primary" onClick={generateGuides}><Printer size={16} />Generar guias seleccionadas</button>
+                <button className="renji-primary" onClick={generateGuides}><Printer size={16} />Generar guias ({selectedGuideIds.length})</button>
               </div>
             </div>
             <div className="renji-guide-list">
-              {guideSelectableOrders.length ? guideSelectableOrders.map((order) => (
+              {guideSelectableOrders.length ? pageRows(guideSelectableOrders).map((order) => (
                 <label key={order.id} className={!canGenerateGuide(order) ? 'disabled' : ''}>
                   <input
                     type="checkbox"
@@ -848,6 +854,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 </label>
               )) : <div className="empty-state">No hay pedidos para guias.</div>}
             </div>
+            {pagination}
           </section>
         </>
       )}
