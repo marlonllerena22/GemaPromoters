@@ -4,8 +4,8 @@ export function recoverRenjiAccount(db, env = process.env) {
   if (!password) return 'disabled';
   if (password.length < 8) return 'invalid-password';
   return db.transaction(() => {
-    const accounts = db.prepare(`SELECT id FROM establishments
-      WHERE lower(admin_username) = 'renji' AND module_type = 'clothing'
+    const accounts = db.prepare(`SELECT id, admin_username FROM establishments
+      WHERE module_type = 'clothing'
       AND status = 'active' AND (upper(name) = 'RENJI' OR upper(display_name) = 'RENJI')`).all();
     if (accounts.length !== 1) return 'target-not-unique';
     db.exec(`CREATE TABLE IF NOT EXISTS renji_account_maintenance (
@@ -16,6 +16,6 @@ export function recoverRenjiAccount(db, env = process.env) {
       admin_temp_password_expires_at = NULL WHERE id = ?`).run(password, accounts[0].id);
     db.prepare(`INSERT INTO renji_account_maintenance (operation_id, establishment_id, completed_at)
       VALUES (?, ?, datetime('now'))`).run(operationId, accounts[0].id);
-    return 'completed';
+    return { status: 'completed', username: accounts[0].admin_username };
   }).immediate();
 }
