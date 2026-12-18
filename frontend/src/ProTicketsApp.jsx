@@ -638,8 +638,8 @@ function EventPage({ slug, customer, onRequireAccount }) {
           {Boolean(Number(event.presale_active)) && !isPast && (
             <div className="pt-presale-banner"><span>PREVENTA ACTIVA</span><strong>Precios especiales por tiempo limitado</strong></div>
           )}
-          <p className="pt-eyebrow">SELECCIONA TU ENTRADA</p>
-          <h2>Localidades</h2>
+          <p className="pt-eyebrow">{!salesEnabled && !event.ticket_types.length && !isPast ? 'ENTRADAS PRÓXIMAMENTE' : 'SELECCIONA TU ENTRADA'}</p>
+          <h2>{!salesEnabled && !event.ticket_types.length && !isPast ? 'Muy pronto' : 'Localidades'}</h2>
           <div className="pt-ticket-options">
             {event.ticket_types.map((type) => {
               const available = salesEnabled && !isPast && type.status === 'active' && (!paymentEnabled || Number(type.available) > 0);
@@ -663,11 +663,11 @@ function EventPage({ slug, customer, onRequireAccount }) {
           )}
           {isPast && <div className="pt-alert info">Este evento ya finalizo y se conserva en el historial de ProTickets.</div>}
           {!isPast && salesEnabled && !paymentEnabled && <div className="pt-alert info">Puedes escoger tus entradas y completar el checkout. El boton final de pago se habilitara proximamente.</div>}
-          {!isPast && !salesEnabled && <div className="pt-alert info">La seleccion de entradas todavia no esta habilitada.</div>}
-          <div className="pt-order-total"><span>Entradas</span><strong>{money(subtotal)}</strong></div>
+          {!isPast && !salesEnabled && <div className="pt-alert info">{event.ticket_types.length ? 'La seleccion de entradas todavia no esta habilitada.' : 'Las localidades y los precios se anunciarán próximamente. La venta aún no está habilitada.'}</div>}
+          {(salesEnabled || event.ticket_types.length > 0 || isPast) && <div className="pt-order-total"><span>Entradas</span><strong>{money(subtotal)}</strong></div>}
           {error && <div className="pt-alert error">{error}</div>}
           <button className="pt-primary wide" type="button" disabled={!selected || busy || isPast || !salesEnabled} onClick={continueToCheckout}>
-            <ShoppingBag size={19} /> {isPast ? 'Evento finalizado' : !salesEnabled ? 'Venta no disponible' : customer ? 'Continuar al checkout' : 'Ingresar para continuar'}
+            <ShoppingBag size={19} /> {isPast ? 'Evento finalizado' : !salesEnabled ? 'Entradas próximamente' : customer ? 'Continuar al checkout' : 'Ingresar para continuar'}
           </button>
         </aside>
       </main>
