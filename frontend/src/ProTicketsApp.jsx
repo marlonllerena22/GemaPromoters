@@ -26,6 +26,8 @@ import {
   MessageCircle,
   Menu,
   Phone,
+  Pause,
+  Play,
   Plus,
   QrCode,
   RefreshCw,
@@ -47,6 +49,7 @@ import ProTicketsPromotions from './ProTicketsPromotions.jsx';
 import { loadTicketingTracking, ticketingAttribution, trackPaidOrder, trackTicketingEvent } from './ticketing-tracking.js';
 import './protickets.css';
 import './protickets-public.css';
+import './protickets-home.css';
 
 const CUSTOMER_TOKEN_KEY = 'protickets_customer_token';
 const CUSTOMER_KEY = 'protickets_customer';
@@ -475,60 +478,90 @@ function EventCard({ event }) {
 }
 
 function HomePage({ data }) {
-  const [search, setSearch] = useState('');
-  const [city, setCity] = useState('');
-  const [featuredId, setFeaturedId] = useState(null);
-  const banner = (featuredId ? data.banners?.find((item) => Number(item.event_id) === featuredId) : data.banners?.[0]);
-  const heroEvent = data.events?.find((event) => Number(event.id) === Number(featuredId || banner?.event_id))
-    || data.events?.find((event) => Number(event.featured) && !Number(event.is_past))
-    || data.events?.[0];
-  const desktopImage = banner?.image_url || heroEvent?.hero_image_url || '/protickets/kris-r-hero.png';
-  const mobileImage = banner?.mobile_image_url || desktopImage;
-  const showOverlay = banner?.show_overlay !== 0;
-  const availableEvents = data.events?.filter((event) => !Number(event.is_past)) || [];
-  const pastEvents = data.events?.filter((event) => Number(event.is_past)) || [];
-  const cities = [...new Set(availableEvents.map((event) => event.city).filter(Boolean))];
-  const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
-  const visibleEvents = availableEvents.filter((event) => (!city || event.city === city) && normalize(`${event.title} ${event.city} ${event.venue}`).includes(normalize(search.trim())));
-  const featuredEvents = availableEvents.filter((event) => Number(event.featured));
-  const isPresale = Boolean(Number(heroEvent?.presale_active)) && !Number(heroEvent?.is_past);
-  const heroHref = banner?.cta_url || (heroEvent ? `/tickets/evento/${heroEvent.slug}` : '#eventos');
+  const events = useMemo(() => (data.events || []).filter((event) => !Number(event.is_past)).sort((a, b) => {
+    const rank = (event) => data.banners?.findIndex((banner) => Number(banner.event_id) === Number(event.id)) ?? -1;
+    return (rank(a) < 0 ? 999 : rank(a)) - (rank(b) < 0 ? 999 : rank(b));
+  }), [data.events, data.banners]);
+  const [slide, setSlide] = useState(0);
+  const [paused, setPaused] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [hidden, setHidden] = useState(document.hidden);
+  const [reducedMotion, setReducedMotion] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+  const touchStart = useRef(null);
+  const index = events.length ? slide % events.length : 0;
+  const running = events.length > 1 && !paused && !hovered && !focused && !hidden && !reducedMotion;
+  useEffect(() => {
+    const media = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const updateMotion = () => setReducedMotion(media.matches);
+    const updateVisibility = () => setHidden(document.hidden);
+    media.addEventListener('change', updateMotion);
+    document.addEventListener('visibilitychange', updateVisibility);
+    return () => {
+      media.removeEventListener('change', updateMotion);
+      document.removeEventListener('visibilitychange', updateVisibility);
+    };
+  }, []);
+  useEffect(() => {
+    if (!running) return;
+    const timer = window.setTimeout(() => setSlide((value) => (value + 1) % events.length), 6500);
+    return () => window.clearTimeout(timer);
+  }, [slide, running, events.length]);
+  const move = (direction) => setSlide((value) => (value + direction + events.length) % events.length);
   return (
-    <main className="pt-home">
-      <div className="pt-catalog-top"><span>CONCIERTOS Y EVENTOS</span><a href="/tickets/mi-cuenta">Consulta tus entradas</a></div>
-      <section className={`pt-feature ${showOverlay ? 'with-copy' : 'artwork-only'}`} aria-label="Evento destacado">
-        <div className="pt-feature-inner">
-          <picture className="pt-feature-art">
-            <source media="(max-width: 760px)" srcSet={mobileImage} />
-            <img src={desktopImage} alt={banner?.title || heroEvent?.title || 'Evento ProTickets'} fetchpriority="high" />
-          </picture>
-          {showOverlay ? (
-            <div className="pt-feature-copy">
-              <span className="pt-feature-kicker">{heroEvent?.city || 'Ecuador'} · Concierto</span>
-              <h1>{banner?.title || heroEvent?.title || 'Próximos eventos'}</h1>
-              <p className="pt-feature-subtitle">{banner?.subtitle || heroEvent?.subtitle || 'Encuentra tu evento y vívelo en primera persona.'}</p>
-              {heroEvent && <div className="pt-feature-facts"><span><CalendarDays size={18} />{formatDate(heroEvent.event_date, true)}</span><span><MapPin size={18} />{heroEvent.venue} · {heroEvent.city}</span></div>}
-              {isPresale && <div className="pt-feature-presale"><span>¡APROVECHA LA PREVENTA!</span><strong>Desde {money(heroEvent.min_price)} <small>+ cargos de servicio</small></strong></div>}
-              <div className="pt-feature-actions"><a className="pt-primary" href={heroHref}><Ticket size={20} />{banner?.cta_label || 'Comprar entradas'}</a><a href="#eventos">Explorar eventos</a></div>
-            </div>
-          ) : <a className="pt-artwork-cta" href={heroHref}><Ticket size={18} /> {banner?.cta_label || 'Ver evento'}</a>}
+    <main className="pt-home pt-showcase-home">
+      <h1 className="pt-visually-hidden">Conciertos y entradas ProTickets</h1>
+      {events.length > 0 && <section className="pt-showcase" aria-label="Conciertos destacados" aria-roledescription="carrusel"
+        onPointerEnter={(event) => { if (event.pointerType === 'mouse') setHovered(true); }} onPointerLeave={() => setHovered(false)}
+        onFocusCapture={(event) => { if (event.target.matches(':focus-visible')) setFocused(true); }} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false); }}
+        onTouchStart={(event) => { touchStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY }; }}
+        onTouchEnd={(event) => {
+          if (!touchStart.current) return;
+          const dx = event.changedTouches[0].clientX - touchStart.current.x;
+          const dy = event.changedTouches[0].clientY - touchStart.current.y;
+          if (events.length > 1 && Math.abs(dx) > 65 && Math.abs(dx) > Math.abs(dy) * 1.5) move(dx < 0 ? 1 : -1);
+          touchStart.current = null;
+        }}>
+        <div className="pt-showcase-stage">
+          {events.map((event, position) => {
+            const banner = data.banners?.find((item) => Number(item.event_id) === Number(event.id));
+            const art = banner?.image_url || event.hero_image_url || event.card_image_url;
+            const presale = Boolean(Number(event.presale_active));
+            const active = position === index;
+            const artist = event.title.replace(/\s+EN\s+.+$/i, '');
+            return <article key={event.id} className={`pt-showcase-slide ${active ? 'is-active' : ''}`}
+              aria-roledescription="diapositiva" aria-label={`${position + 1} de ${events.length}: ${event.title}`}
+              aria-hidden={!active} inert={active ? undefined : ''}>
+              <img className="pt-showcase-atmosphere" src={art} alt="" aria-hidden="true" />
+              <div className="pt-showcase-content">
+                <div className="pt-showcase-copy">
+                  <span className="pt-showcase-badge"><span />{presale ? 'PREVENTA ACTIVA' : 'ENTRADAS DISPONIBLES'}</span>
+                  <span className="pt-showcase-city"><MapPin size={17} />{event.city} · Ecuador</span>
+                  <h2>{artist}</h2>
+                  <div className="pt-showcase-facts"><span><CalendarDays size={19} />{formatDate(event.event_date, true)}</span><span>{event.venue}</span></div>
+                  <div className="pt-showcase-offer"><div><span>{presale ? '¡Aprovecha la preventa!' : 'Vívelo en concierto'}</span><div className="pt-showcase-price"><small>Desde</small><strong>{money(event.min_price)}</strong></div><small>+ cargos de servicio</small></div><Ticket size={42} strokeWidth={1.3} aria-hidden="true" /></div>
+                  <a className="pt-showcase-buy" href={`/tickets/evento/${event.slug}`}>Comprar entradas<ArrowRight size={22} /></a>
+                </div>
+                <div className="pt-showcase-art"><img src={art} alt={`Afiche de ${event.title}`} fetchpriority={position === 0 ? 'high' : 'auto'} /><span className="pt-showcase-art-label">EN VIVO / {event.city}</span></div>
+              </div>
+            </article>;
+          })}
         </div>
-        <div className="pt-feature-tabs" aria-label="Eventos destacados">{featuredEvents.map((event) => <button key={event.id} type="button" aria-pressed={Number(event.id) === Number(heroEvent?.id)} onClick={() => setFeaturedId(Number(event.id))}>{event.title}<span>{event.city}</span></button>)}</div>
-      </section>
-      <section className="pt-section pt-agenda" id="eventos" aria-labelledby="pt-agenda-title">
-        <div className="pt-section-heading">
-          <div><h2 id="pt-agenda-title">Próximos eventos</h2><p className="pt-section-intro">Consulta fechas, localidades y precios.</p></div>
-          <span className="pt-agenda-count">{availableEvents.length} {availableEvents.length === 1 ? 'evento disponible' : 'eventos disponibles'}</span>
-        </div>
-        <div className="pt-event-filters"><label className="pt-event-search"><Search size={20} /><input aria-label="Buscar eventos" placeholder="Busca por artista, evento o ciudad" type="search" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label className="pt-city-filter"><MapPin size={18} /><select aria-label="Filtrar por ciudad" value={city} onChange={(e) => setCity(e.target.value)}><option value="">Todas las ciudades</option>{cities.map((value) => <option key={value}>{value}</option>)}</select></label></div>
-        {visibleEvents.length ? <div className={`pt-event-grid ${visibleEvents.length === 1 ? 'pt-single-event' : ''}`}>{visibleEvents.map((event) => <EventCard key={event.id} event={event} />)}</div> : <div className="pt-empty" role="status"><Search /><h3>{availableEvents.length ? 'No encontramos ese evento' : 'Nuevas experiencias, muy pronto'}</h3><p>{availableEvents.length ? 'Prueba otro nombre o cambia la ciudad.' : 'Aquí encontrarás los próximos eventos disponibles.'}</p>{(search || city) && <button className="pt-secondary" onClick={() => { setSearch(''); setCity(''); }}>Ver todos los eventos</button>}</div>}
+        {events.length > 1 && <div className="pt-showcase-controls">
+          <div className="pt-showcase-dots" aria-label="Cambiar concierto">{events.map((event, position) => <button key={event.id} aria-label={`Ver ${event.title}`} aria-pressed={index === position} onClick={() => setSlide(position)}><span className="pt-showcase-dot-track">{index === position && <i key={`${index}-${running}`} className={running ? 'is-running' : ''} />}</span><span>{event.city}</span></button>)}</div>
+          <div className="pt-showcase-navigation"><span className="pt-showcase-counter">0{index + 1}<small> / 0{events.length}</small></span><button aria-label={paused ? 'Reanudar cambio automático' : 'Pausar cambio automático'} aria-pressed={paused} onClick={() => { setPaused(!paused); if (paused) setFocused(false); }}>{paused ? <Play size={17} /> : <Pause size={17} />}</button><button aria-label="Concierto anterior" onClick={() => move(-1)}><ArrowLeft size={20} /></button><button aria-label="Siguiente concierto" onClick={() => move(1)}><ArrowRight size={20} /></button></div>
+        </div>}
+      </section>}
+      <div className="pt-showcase-strip"><span><Ticket size={18} />Tu lugar está aquí</span><span>Compra online</span><span>Vívelo en directo</span></div>
+      <section className="pt-section pt-live-events" id="eventos" aria-labelledby="pt-agenda-title">
+        <div className="pt-section-heading"><div><span className="pt-eyebrow">ELIGE TU CONCIERTO</span><h2 id="pt-agenda-title">Nos vemos frente al escenario.</h2></div><span className="pt-live-stamp">EN VIVO <span /></span></div>
+        <div className="pt-event-grid">{events.map((event) => <EventCard key={event.id} event={event} />)}</div>
       </section>
       <section className="pt-buyer-help" id="ayuda" aria-label="Información para tu compra">
-        <div><Ticket /><h3>Tus entradas en tu cuenta</h3><p>Después de confirmar el pago, encontrarás tus boletos QR en Mis entradas.</p><a href="/tickets/mi-cuenta">Consultar mis entradas</a></div>
-        <div><CreditCard /><h3>Elige cómo pagar</h3><p>Tarjeta de débito, crédito o transferencia en los eventos habilitados. Revisa el total antes de confirmar.</p></div>
-        <div><ShieldCheck /><h3>Transferencias verificadas</h3><p>Envía el comprobante según las instrucciones de tu pedido. Las entradas se emiten después de verificar el pago.</p></div>
+        <div><Ticket /><h3>Tus QR, siempre contigo</h3><p>Disponibles en tu cuenta cuando se confirme el pago.</p><a href="/tickets/mi-cuenta">Consultar mis entradas</a></div>
+        <div><CreditCard /><h3>Paga a tu manera</h3><p>Tarjeta o transferencia en los eventos habilitados.</p></div>
+        <div><ShieldCheck /><h3>El total, siempre claro</h3><p>Revisa el precio y los cargos antes de confirmar.</p></div>
       </section>
-      {pastEvents.length > 0 && <section className="pt-section pt-past-section"><details className="pt-past-events"><summary><span><span className="pt-eyebrow">HISTORIAL</span><strong>Eventos anteriores</strong></span><span className="pt-past-toggle">{pastEvents.length} eventos <Plus size={20} /></span></summary><div className="pt-event-grid">{pastEvents.map((event) => <EventCard key={event.id} event={event} />)}</div></details></section>}
     </main>
   );
 }
