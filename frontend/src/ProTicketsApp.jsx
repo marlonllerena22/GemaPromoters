@@ -246,8 +246,8 @@ function PublicFooter() {
     <footer className="pt-footer">
       <Logo compact />
       <div>
-        <strong>Los mejores momentos se viven en vivo.</strong>
-        <span>Tus eventos. Tus entradas. En un solo lugar.</span>
+        <strong>ProTickets · Entradas para tus eventos</strong>
+        <span>Consulta tus compras y entradas desde tu cuenta.</span>
       </div>
       <a href="/tickets/mi-cuenta">Ver mis entradas <ArrowRight size={16} /></a>
     </footer>
@@ -477,8 +477,9 @@ function EventCard({ event }) {
 function HomePage({ data }) {
   const [search, setSearch] = useState('');
   const [city, setCity] = useState('');
-  const banner = data.banners?.[0];
-  const heroEvent = data.events?.find((event) => Number(event.id) === Number(banner?.event_id))
+  const [featuredId, setFeaturedId] = useState(null);
+  const banner = (featuredId ? data.banners?.find((item) => Number(item.event_id) === featuredId) : data.banners?.[0]);
+  const heroEvent = data.events?.find((event) => Number(event.id) === Number(featuredId || banner?.event_id))
     || data.events?.find((event) => Number(event.featured) && !Number(event.is_past))
     || data.events?.[0];
   const desktopImage = banner?.image_url || heroEvent?.hero_image_url || '/protickets/kris-r-hero.png';
@@ -489,10 +490,12 @@ function HomePage({ data }) {
   const cities = [...new Set(availableEvents.map((event) => event.city).filter(Boolean))];
   const normalize = (value) => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const visibleEvents = availableEvents.filter((event) => (!city || event.city === city) && normalize(`${event.title} ${event.city} ${event.venue}`).includes(normalize(search.trim())));
+  const featuredEvents = availableEvents.filter((event) => Number(event.featured));
   const isPresale = Boolean(Number(heroEvent?.presale_active)) && !Number(heroEvent?.is_past);
   const heroHref = banner?.cta_url || (heroEvent ? `/tickets/evento/${heroEvent.slug}` : '#eventos');
   return (
     <main className="pt-home">
+      <div className="pt-catalog-top"><span>CONCIERTOS Y EVENTOS</span><a href="/tickets/mi-cuenta">Consulta tus entradas</a></div>
       <section className={`pt-feature ${showOverlay ? 'with-copy' : 'artwork-only'}`} aria-label="Evento destacado">
         <div className="pt-feature-inner">
           <picture className="pt-feature-art">
@@ -501,27 +504,31 @@ function HomePage({ data }) {
           </picture>
           {showOverlay ? (
             <div className="pt-feature-copy">
-              <span className="pt-feature-kicker"><span /> EN EL CENTRO DEL ESCENARIO</span>
-              <h1>{banner?.title || heroEvent?.title || 'Tu próximo gran momento.'}</h1>
+              <span className="pt-feature-kicker">{heroEvent?.city || 'Ecuador'} · Concierto</span>
+              <h1>{banner?.title || heroEvent?.title || 'Próximos eventos'}</h1>
               <p className="pt-feature-subtitle">{banner?.subtitle || heroEvent?.subtitle || 'Encuentra tu evento y vívelo en primera persona.'}</p>
               {heroEvent && <div className="pt-feature-facts"><span><CalendarDays size={18} />{formatDate(heroEvent.event_date, true)}</span><span><MapPin size={18} />{heroEvent.venue} · {heroEvent.city}</span></div>}
               {isPresale && <div className="pt-feature-presale"><span>¡APROVECHA LA PREVENTA!</span><strong>Desde {money(heroEvent.min_price)} <small>+ cargos de servicio</small></strong></div>}
-              <div className="pt-feature-actions"><a className="pt-primary" href={heroHref}><Ticket size={20} />{banner?.cta_label || 'Comprar entradas'}<ArrowRight size={19} /></a><a href="#eventos">Explorar eventos</a></div>
+              <div className="pt-feature-actions"><a className="pt-primary" href={heroHref}><Ticket size={20} />{banner?.cta_label || 'Comprar entradas'}</a><a href="#eventos">Explorar eventos</a></div>
             </div>
           ) : <a className="pt-artwork-cta" href={heroHref}><Ticket size={18} /> {banner?.cta_label || 'Ver evento'}</a>}
         </div>
-        <div className="pt-feature-bottom"><span>EL PLAN EMPIEZA AQUÍ.</span><span>Conciertos <i /> Experiencias <i /> Ecuador</span></div>
+        <div className="pt-feature-tabs" aria-label="Eventos destacados">{featuredEvents.map((event) => <button key={event.id} type="button" aria-pressed={Number(event.id) === Number(heroEvent?.id)} onClick={() => setFeaturedId(Number(event.id))}>{event.title}<span>{event.city}</span></button>)}</div>
       </section>
       <section className="pt-section pt-agenda" id="eventos" aria-labelledby="pt-agenda-title">
         <div className="pt-section-heading">
-          <div><p className="pt-eyebrow">ENCUENTRA TU PRÓXIMO EVENTO</p><h2 id="pt-agenda-title">Nos vemos en vivo.</h2><p className="pt-section-intro">Elige tu próxima experiencia y asegura tu lugar.</p></div>
+          <div><h2 id="pt-agenda-title">Próximos eventos</h2><p className="pt-section-intro">Consulta fechas, localidades y precios.</p></div>
           <span className="pt-agenda-count">{availableEvents.length} {availableEvents.length === 1 ? 'evento disponible' : 'eventos disponibles'}</span>
         </div>
         <div className="pt-event-filters"><label className="pt-event-search"><Search size={20} /><input aria-label="Buscar eventos" placeholder="Busca por artista, evento o ciudad" type="search" value={search} onChange={(e) => setSearch(e.target.value)} /></label><label className="pt-city-filter"><MapPin size={18} /><select aria-label="Filtrar por ciudad" value={city} onChange={(e) => setCity(e.target.value)}><option value="">Todas las ciudades</option>{cities.map((value) => <option key={value}>{value}</option>)}</select></label></div>
         {visibleEvents.length ? <div className={`pt-event-grid ${visibleEvents.length === 1 ? 'pt-single-event' : ''}`}>{visibleEvents.map((event) => <EventCard key={event.id} event={event} />)}</div> : <div className="pt-empty" role="status"><Search /><h3>{availableEvents.length ? 'No encontramos ese evento' : 'Nuevas experiencias, muy pronto'}</h3><p>{availableEvents.length ? 'Prueba otro nombre o cambia la ciudad.' : 'Aquí encontrarás los próximos eventos disponibles.'}</p>{(search || city) && <button className="pt-secondary" onClick={() => { setSearch(''); setCity(''); }}>Ver todos los eventos</button>}</div>}
       </section>
-      <section className="pt-how" aria-labelledby="pt-how-title"><div className="pt-how-intro"><p className="pt-eyebrow">DEL PLAN AL ESCENARIO</p><h2 id="pt-how-title">Tu entrada,<br />sin complicaciones.</h2><a href="/tickets/mi-cuenta">¿Ya compraste? Ver mis entradas <ArrowRight size={17} /></a></div><div className="pt-how-steps"><div><span>01</span><Ticket /><h3>Elige tu evento</h3><p>Selecciona localidad y cantidad de entradas.</p></div><div><span>02</span><CreditCard /><h3>Completa tu compra</h3><p>Revisa tus datos y el total antes de pagar.</p></div><div><span>03</span><QrCode /><h3>Ten tu QR a mano</h3><p>Cuando se confirme el pago, ingresa a Mis entradas con tu cuenta.</p></div></div></section>
-      {pastEvents.length > 0 && <section className="pt-section pt-past-section"><details className="pt-past-events"><summary><span><span className="pt-eyebrow">YA LO VIVIMOS</span><strong>Eventos anteriores</strong></span><span className="pt-past-toggle">{pastEvents.length} eventos <Plus size={20} /></span></summary><div className="pt-event-grid">{pastEvents.map((event) => <EventCard key={event.id} event={event} />)}</div></details></section>}
+      <section className="pt-buyer-help" id="ayuda" aria-label="Información para tu compra">
+        <div><Ticket /><h3>Tus entradas en tu cuenta</h3><p>Después de confirmar el pago, encontrarás tus boletos QR en Mis entradas.</p><a href="/tickets/mi-cuenta">Consultar mis entradas</a></div>
+        <div><CreditCard /><h3>Elige cómo pagar</h3><p>Tarjeta de débito, crédito o transferencia en los eventos habilitados. Revisa el total antes de confirmar.</p></div>
+        <div><ShieldCheck /><h3>Transferencias verificadas</h3><p>Envía el comprobante según las instrucciones de tu pedido. Las entradas se emiten después de verificar el pago.</p></div>
+      </section>
+      {pastEvents.length > 0 && <section className="pt-section pt-past-section"><details className="pt-past-events"><summary><span><span className="pt-eyebrow">HISTORIAL</span><strong>Eventos anteriores</strong></span><span className="pt-past-toggle">{pastEvents.length} eventos <Plus size={20} /></span></summary><div className="pt-event-grid">{pastEvents.map((event) => <EventCard key={event.id} event={event} />)}</div></details></section>}
     </main>
   );
 }
@@ -541,8 +548,10 @@ function EventPage({ slug, customer, onRequireAccount }) {
       .then((result) => {
         setEvent(result);
         trackTicketingEvent('ViewContent', { content_type: 'product', content_ids: [String(result.id)], content_name: result.title });
+        const availableTypes = result.ticket_types?.filter((type) => type.status === 'active' && (!Number(result.payment_enabled) || type.available > 0)) || [];
+        const requestedLocality = new URLSearchParams(window.location.search).get('localidad')?.toUpperCase();
         setSelected(Number(result.sales_enabled) && !Number(result.is_past)
-          ? result.ticket_types?.find((type) => type.status === 'active' && (!Number(result.payment_enabled) || type.available > 0)) || null
+          ? availableTypes.find((type) => type.name.toUpperCase() === requestedLocality) || availableTypes[0] || null
           : null);
       })
       .catch((err) => setError(err.message));
@@ -616,7 +625,7 @@ function EventPage({ slug, customer, onRequireAccount }) {
           <h1>{event.title}</h1>
           <p>{event.subtitle}</p>
           <div className="pt-detail-quick"><span><CalendarDays size={17} />{formatDate(event.event_date, true)}</span><span><MapPin size={17} />{event.venue} · {event.city}</span></div>
-          {!isPast && <a className="pt-primary" href="#localidades"><Ticket size={19} /> Ver localidades <ArrowRight size={18} /></a>}
+          {!isPast && <a className="pt-primary" href="#localidades"><Ticket size={19} /> Ver localidades</a>}
         </div>
       </section>
       <main className="pt-event-layout">
@@ -933,7 +942,7 @@ export function ProTicketsPublicSite() {
       <PublicHeader customer={customer} onAccount={() => customer ? (window.location.href = '/tickets/mi-cuenta') : setAccountOpen(true)} />
       {error && route.type !== 'reset-password' ? <div className="pt-page-state"><X /><h2>{error}</h2></div> : (
         <>
-          {route.type === 'home' && (homeLoading ? <main className="pt-page-state" role="status"><Ticket /><h1>Tu próximo gran momento.</h1><p>Cargando eventos…</p></main> : <HomePage data={data} />)}
+          {route.type === 'home' && (homeLoading ? <main className="pt-page-state" role="status"><Ticket /><h1>ProTickets</h1><p>Cargando eventos…</p></main> : <HomePage data={data} />)}
           {route.type === 'event' && <EventPage slug={route.value} customer={customer} onRequireAccount={() => setAccountOpen(true)} />}
           {route.type === 'account' && <AccountPage customer={customer} onRequireAccount={() => setAccountOpen(true)} onLogout={logout} />}
           {route.type === 'ticket' && <TicketPage code={route.value} customer={customer} onRequireAccount={() => setAccountOpen(true)} />}
