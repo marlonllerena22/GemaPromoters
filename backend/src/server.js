@@ -28,6 +28,14 @@ import { findContentStudioSellerForLogin, findContentStudioUserForLogin } from '
 
 dotenv.config();
 initDb();
+const { releaseExpiredRenjiStockHolds } = await import('./renji-stock-holds.js');
+const renjiStockHoldTimer = setInterval(() => {
+  try {
+    releaseExpiredRenjiStockHolds(db);
+    if (!db.prepare('SELECT 1 FROM renji_stock_holds WHERE restored_at IS NULL LIMIT 1').get()) clearInterval(renjiStockHoldTimer);
+  }
+  catch (error) { console.error('RENJI temporary stock restore:', error.message); }
+}, 1000).unref();
 startTicketingTrackingWorker(db);
 
 const __filename = fileURLToPath(import.meta.url);

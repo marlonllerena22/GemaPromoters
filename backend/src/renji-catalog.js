@@ -1,4 +1,5 @@
 import { initRenjiSizeLabels, releaseSizeLabels } from './renji-size-labels.js';
+import { initRenjiStockHolds, releaseExpiredRenjiStockHolds } from './renji-stock-holds.js';
 
 const products = [
   { id: 'baggy-negro', name: 'Pantalón baggy', color: 'Negro', image: '/renji/pantalon-negro.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 20, stock: { 30: 1, 32: 4, 34: 4, 36: 2 } },
@@ -66,6 +67,7 @@ function migratePantsToNumericSizes(db) {
 
 export function initRenjiCatalog(db) {
   initRenjiSizeLabels(db);
+  initRenjiStockHolds(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS renji_catalog_products (
       establishment_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
@@ -148,6 +150,7 @@ export function seedRenjiCatalog(db, establishmentId) {
 }
 
 export function renjiCatalog(db, establishmentId) {
+  releaseExpiredRenjiStockHolds(db);
   return db.prepare('SELECT * FROM renji_catalog_products WHERE establishment_id = ? ORDER BY featured DESC, sort_order ASC, id DESC').all(establishmentId)
     .map((product) => ({ ...product, sizes: db.prepare(`SELECT size, quantity FROM renji_catalog_stock
       WHERE establishment_id = ? AND product_id = ? ORDER BY CASE size
@@ -172,6 +175,7 @@ export function validateCatalogPayload(db, establishmentId, payload) {
 }
 
 export function moveCatalogStock(db, establishmentId, productId, size, quantity, notes) {
+  releaseExpiredRenjiStockHolds(db);
   if (!Number.isSafeInteger(quantity) || quantity === 0) throw catalogError('La cantidad debe ser un número entero positivo.', 400);
   const product = db.prepare('SELECT item_type FROM renji_catalog_products WHERE establishment_id = ? AND id = ?')
     .get(establishmentId, productId);
