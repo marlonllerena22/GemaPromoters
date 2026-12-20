@@ -28,7 +28,7 @@
 .pt-public-site .pt-showcase-art{position:relative;display:flex;align-items:center;justify-content:center;height:520px;min-width:0;transform:translateY(12px) scale(.98);transition:transform 1s ease}
 .pt-public-site .is-active .pt-showcase-art{transform:translateY(0) scale(1)}
 .pt-public-site .pt-showcase-art>img{width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 20px 30px #0008)}
-.pt-public-site .pt-showcase-art-label{position:absolute;right:-8px;bottom:34px;background:#fff;color:#181417;font-weight:800;font-size:12px;letter-spacing:.07em;padding:12px 18px;transform:rotate(-4deg);box-shadow:0 5px 15px #0003;text-transform:uppercase}
+.pt-public-site .pt-showcase-art-label{display:none}
 .pt-public-site .pt-showcase-controls{position:relative;z-index:2;max-width:1192px;margin:0 auto;padding:22px 0 28px;border-top:1px solid #ffffff24;display:flex;justify-content:space-between;align-items:center;gap:25px}
 .pt-public-site .pt-showcase-dots{display:flex;gap:16px}
 .pt-public-site .pt-showcase-dots>button{background:transparent;border:0;padding:8px 0;color:#aaa2aa;cursor:pointer;width:120px;text-align:left;font:inherit;font-size:11px;font-weight:700;letter-spacing:.1em;text-transform:uppercase}
@@ -64,20 +64,21 @@
 @media(max-width:1288px){.pt-public-site .pt-showcase-controls{margin:0 24px}}
 @media(max-width:1000px){.pt-public-site .pt-showcase-content{gap:25px}.pt-public-site .pt-showcase-art{height:470px}.pt-public-site .pt-live-events .pt-event-card{grid-template-columns:1fr}.pt-public-site .pt-live-events .pt-event-image{height:360px;min-height:0}}
 @media(max-width:760px){
- .pt-public-site .pt-showcase-content{display:flex;flex-direction:column-reverse;gap:0;padding:18px 20px 22px;min-height:0;align-items:stretch}
- .pt-public-site .pt-showcase-art{height:255px;margin:0 0 6px;transform:none}
- .pt-public-site .pt-showcase-art-label{right:0;bottom:15px;font-size:10px;padding:9px 12px}
- .pt-public-site .pt-showcase-copy{padding:0}
- .pt-public-site .pt-showcase-badge{font-size:10px;padding:7px 10px;position:absolute;top:-36px;left:0}
+ .pt-public-site .pt-showcase-content{display:flex;flex-direction:column-reverse;gap:0;padding:16px 16px 20px;min-height:0;align-items:stretch}
+ .pt-public-site .pt-showcase-art{height:auto;aspect-ratio:9/16;width:100%;max-width:430px;align-self:center;margin:0;transform:none;overflow:hidden;border-radius:4px}
+ .pt-public-site .pt-showcase-art>img{position:absolute;inset:0;filter:none}
+ .pt-public-site .pt-showcase-copy{padding:18px 4px 0}
+ .pt-public-site .pt-showcase-badge{font-size:10px;padding:6px 9px;position:static;transform:none;border-radius:3px;letter-spacing:.06em}
  .pt-public-site .pt-showcase-city{font-size:10px;margin:9px 0 10px;letter-spacing:.12em}
- .pt-public-site .pt-showcase-copy h2{font-size:48px;max-width:100%;margin:0 0 14px;text-wrap:initial}
+ .pt-public-site .pt-showcase-copy h2{font-family:Arial,sans-serif;font-size:clamp(25px,6.5vw,36px);font-weight:800;line-height:1.08;max-width:100%;margin:0 0 12px;text-wrap:balance;letter-spacing:-.035em}
  .pt-public-site .pt-showcase-facts{font-size:12px;gap:4px}
  .pt-public-site .pt-showcase-offer{max-width:none;margin-top:16px;padding-top:12px}
+ .pt-public-site .pt-showcase-offer>div{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:12px;width:100%}
  .pt-public-site .pt-showcase-offer>div>span{font-size:12px}
- .pt-public-site .pt-showcase-price{display:inline-flex;margin:0 0 0 12px;gap:5px}
+ .pt-public-site .pt-showcase-price{display:flex;margin:0;gap:5px;white-space:nowrap}
  .pt-public-site .pt-showcase-price>small{font-size:10px}
  .pt-public-site .pt-showcase-price>strong{font-size:34px}
- .pt-public-site .pt-showcase-offer>div>small{display:block;font-size:10px;margin-top:2px}
+ .pt-public-site .pt-showcase-offer>div>small{grid-column:1/-1;display:block;font-size:10px;margin-top:2px}
  .pt-public-site .pt-showcase-offer>svg{display:none}
  .pt-public-site .pt-showcase-buy{max-width:none;margin-top:14px;padding:15px 18px;font-size:15px}
  .pt-public-site .pt-showcase-controls{margin:0 20px;padding:12px 0 17px;gap:10px}
