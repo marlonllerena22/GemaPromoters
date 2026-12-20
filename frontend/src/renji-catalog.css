@@ -220,3 +220,4 @@
  .renji-quick-status { display:grid; grid-template-columns:1fr 1fr; }
  .renji-quick-status button { font-size:12px; padding:10px 8px; }
 }
+.renji-private-label-note { display: block; padding: 10px 12px; border-left: 3px solid #d5a854; background: #d5a85418; color: inherit; font-weight: 600; }

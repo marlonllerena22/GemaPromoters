@@ -4,6 +4,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { initProducalzaDb } from './producalza-db.js';
 import { initRenjiCatalog, seedRenjiCatalog } from './renji-catalog.js';
+import { applyItadoriSizeTransfer } from './renji-size-labels.js';
 import { initTicketingDb } from './ticketing-db.js';
 import { initMarjoriePromotersDb } from './marjorie-promoters-db.js';
 import { ensureContentStudioEstablishment, initContentStudioDb } from './content-studio-db.js';
@@ -888,6 +889,7 @@ function ensureRenjiEstablishment() {
 
   seedRenjiStock(establishment.id);
   seedRenjiCatalog(db, establishment.id);
+  applyItadoriSizeTransfer(db, establishment.id);
   return establishment;
 }
 

@@ -3,6 +3,7 @@ import { toMoney } from './db.js';
 import nodemailer from 'nodemailer';
 import { createHash } from 'node:crypto';
 import { renjiCatalog, renjiSizesForType, validateCatalogPayload, moveCatalogStock, releaseRegistrationStock, catalogError } from './renji-catalog.js';
+import { reserveSizeLabels, releaseSizeLabels, confirmSizeLabels, privateSizeLabelNotices, assertSizeLabelStock } from './renji-size-labels.js';
 
 const sizes = [...renjiSizesForType('hoodie'), ...renjiSizesForType('pants')];
 const itemTypes = ['hoodie', 'pants'];
@@ -238,7 +239,7 @@ function orderItemsForSelection(selectionType, quantity, sizesByType = {}) {
   const qty = Math.max(1, Number(quantity || 1));
   const hoodieSize = sizesByType.hoodie_size || sizesByType.hoodieSize || sizesByType.size;
   const pantsSize = sizesByType.pants_size || sizesByType.pantsSize || sizesByType.size;
-  if (sizesByType.productId || sizesByType.product_id) return [{ item_type: 'pants', product_id: sizesByType.productId || sizesByType.product_id, size: pantsSize, quantity: qty }];
+  if (sizesByType.productId || sizesByType.product_id) return [{ item_type: selectionType, product_id: sizesByType.productId || sizesByType.product_id, size: selectionType === 'hoodie' ? hoodieSize : pantsSize, quantity: qty }];
   if (selectionType === 'set') {
     return [
       { item_type: 'hoodie', size: hoodieSize, quantity: qty },
@@ -435,6 +436,7 @@ function readOrderPayload(body, { paidByDefault = false, registrationType = null
 }
 
 function getRenjiOverview(db, establishmentId) {
+  const sizeLabelNotices = privateSizeLabelNotices(db, establishmentId);
   const historicallyEditedSizeIds = detectHistoricallyEditedSizeOrderIds(db, establishmentId);
   const catalog = renjiCatalog(db, establishmentId);
   const catalogById = new Map(catalog.map((product) => [product.id, {
@@ -461,6 +463,7 @@ function getRenjiOverview(db, establishmentId) {
     .all(establishmentId)
     .map((row) => ({
       ...formatOrder(row),
+      internal_fulfillment_notice: sizeLabelNotices.get(`order:${row.id}`) || '',
       ...launchForRecord(row, catalogById),
       size_edited: Number(row.size_edited || 0) || historicallyEditedSizeIds.has(Number(row.id)) ? 1 : 0
     }));
@@ -472,7 +475,8 @@ function getRenjiOverview(db, establishmentId) {
        ORDER BY created_at DESC, id DESC`
     )
     .all(establishmentId)
-    .map((row) => ({ ...formatRegistration(row), ...launchForRecord(row, catalogById) }));
+    .map((row) => ({ ...formatRegistration(row), ...launchForRecord(row, catalogById),
+      internal_fulfillment_notice: sizeLabelNotices.get(`registration:${row.id}`) || '' }));
 
   const launchMap = new Map([[SUKUNA_LAUNCH.id, SUKUNA_LAUNCH.name]]);
   for (const product of catalog) launchMap.set(product.launch_id, product.launch_name);
@@ -592,6 +596,7 @@ function reserveRenjiStockForOrder(db, { establishmentId, orderId, orderNumber, 
   }
 
   const requestedTotal = items.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  reserveSizeLabels(db, establishmentId, 'order', orderId, stockItems);
   const productionTotal = productionItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
   const productionStatus = productionTotal <= 0
     ? 'ready'
@@ -654,6 +659,7 @@ function insertRenjiOrder(db, establishmentId, payload, { alreadyReserved = fals
 }
 
 function restoreOrderStock(db, order, reason = 'Reversa') {
+  releaseSizeLabels(db, order.establishment_id, 'order', order.id);
   const restoredItems = [];
   const stockItems = parseJsonArray(order.stock_items_json);
   const itemsToRestore = order.stock_items_json != null ? stockItems : orderItemsForSelection(order.selection_type, order.quantity, order);
@@ -754,6 +760,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       if (!existing) return res.status(404).json({ message: 'Producto no encontrado' });
       const product = readCatalogProduct(req.body, existing.id);
       db.transaction(() => {
+        assertSizeLabelStock(db, establishmentId, existing.id, renjiSizesForType(product.itemType), product.stock);
         db.prepare(`UPDATE renji_catalog_products SET name = ?, color = ?, image_url = ?, active = ?, launch_id = ?, launch_name = ?,
           item_type = ?, description = ?, price = ?, compare_at_price = ?, featured = ?, sort_order = ?
           WHERE establishment_id = ? AND id = ?`)
@@ -842,6 +849,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
             payload.productId, payload.productName, payload.color, requestKey, requestHash, JSON.stringify(catalogItems),
             payload.paymentStatus, isWhatsApp ? 'whatsapp' : 'web', totalAmount,
             paymentReceipt.data || null, paymentReceipt.name || null, paymentReceipt.mime || null);
+        reserveSizeLabels(db, establishment.id, 'registration', inserted.lastInsertRowid, catalogItems);
         if (paymentReceipt.data) db.prepare("UPDATE renji_registrations SET payment_receipt_uploaded_at = datetime('now', 'localtime') WHERE id = ?")
           .run(inserted.lastInsertRowid);
         return { id: Number(inserted.lastInsertRowid), duplicate: false };
@@ -1135,7 +1143,12 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       if (payload.productId) validateCatalogPayload(db, establishmentId, payload);
       db.transaction(() => {
         releaseRegistrationStock(db, registration, 'Edición');
-        if (payload.productId) moveCatalogStock(db, establishmentId, payload.productId, payload.pantsSize, -payload.quantity, `Edición registro ${registration.id}`);
+        const catalogSize = payload.selectionType === 'hoodie' ? payload.hoodieSize : payload.pantsSize;
+        if (payload.productId) {
+          moveCatalogStock(db, establishmentId, payload.productId, catalogSize, -payload.quantity, `Edición registro ${registration.id}`);
+          reserveSizeLabels(db, establishmentId, 'registration', registration.id,
+            [{ product_id: payload.productId, size: catalogSize, quantity: payload.quantity }]);
+        }
         const result = db.prepare(
           `UPDATE renji_registrations
            SET customer_name = ?, customer_cedula = ?, customer_city = ?, customer_address = ?, customer_phone = ?,
@@ -1167,8 +1180,8 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
         }
         if (payload.productId) db.prepare('UPDATE renji_registrations SET product_id = ?, product_name = ?, color = ?, stock_reserved = 1, email_sent = 0, catalog_items_json = ? WHERE id = ?')
           .run(payload.productId, payload.productName, payload.color, JSON.stringify([{
-            item_type: 'pants', product_id: payload.productId, product_name: payload.productName,
-            color: payload.color, size: payload.pantsSize, quantity: payload.quantity
+            item_type: payload.selectionType, product_id: payload.productId, product_name: payload.productName,
+            color: payload.color, size: catalogSize, quantity: payload.quantity
           }]), registration.id);
       })();
       res.json(getRenjiOverview(db, establishmentId));
@@ -1214,6 +1227,7 @@ export function registerRenjiRoutes(app, db, getRequestEstablishmentId) {
       payload.catalogItems = parseJsonArray(registration.catalog_items_json);
       const transaction = db.transaction(() => {
         const orderId = insertRenjiOrder(db, establishmentId, payload, { alreadyReserved: Boolean(registration.product_id && registration.stock_reserved) });
+        if (registration.product_id && registration.stock_reserved) confirmSizeLabels(db, establishmentId, registration.id, orderId);
         db.prepare(
           `UPDATE renji_registrations
            SET status = 'confirmed', stock_reserved = 0, order_id = ?, confirmed_at = datetime('now', 'localtime')

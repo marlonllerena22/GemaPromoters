@@ -731,7 +731,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                     <tr key={registration.id}>
                       <td><strong>{registration.customer_name}</strong><small>{registration.customer_city} - {registration.customer_address}</small></td>
                       <td>{registration.customer_phone}<small>{registration.customer_instagram ? `@${registration.customer_instagram}` : 'Sin Instagram'}</small></td>
-                      <td>{renjiItemDetail(registration)}{registration.catalog_items?.length > 1 ? '' : ` x${registration.quantity}`}</td>
+                      <td>{renjiItemDetail(registration)}{registration.catalog_items?.length > 1 ? '' : ` x${registration.quantity}`}{registration.internal_fulfillment_notice && <small className="renji-private-label-note">Solo administración: {registration.internal_fulfillment_notice}</small>}</td>
                       <td>{ecuadorDateTime(registration.created_at)}<small>{registration.launch_name}</small>{registration.product_id && <small>{registration.email_sent ? "Correo enviado" : "Correo pendiente"}</small>}<small>{registration.registration_type === 'separation' ? `Separado: ${money(registration.deposit_amount)}` : 'Cancelado'}</small></td>
                       <td>
                         <div className="renji-actions">
@@ -767,6 +767,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                 <div><dt>Lanzamiento y fecha</dt><dd>{order.launch_name}<br/>{ecuadorDateTime(order.created_at)}</dd></div>
                 <div><dt>Producción</dt><dd>{productionLabel(order)}{Number(order.size_edited || 0) ? ' · Talla editada' : ''}</dd></div>
               </dl>
+              {order.internal_fulfillment_notice && <p className="renji-private-label-note"><strong>Solo administración:</strong> {order.internal_fulfillment_notice}</p>}
               {order.notes && <p>Observación: {order.notes}</p>}
               {order.sent_at && <p>Enviado: {ecuadorDateTime(order.sent_at)}</p>}
               {(order.production_status || 'ready') !== 'ready' && <p>{productionItemsText(order)}</p>}

@@ -1,3 +1,5 @@
+import { initRenjiSizeLabels, releaseSizeLabels } from './renji-size-labels.js';
+
 const products = [
   { id: 'baggy-negro', name: 'Pantalón baggy', color: 'Negro', image: '/renji/pantalon-negro.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 20, stock: { 30: 1, 32: 4, 34: 4, 36: 2 } },
   { id: 'baggy-gris', name: 'Pantalón baggy', color: 'Gris', image: '/renji/pantalon-gris.jpg', launchId: 'lanzamiento-2-pantalones', launchName: 'Lanzamiento 2 · Pantalones baggy', itemType: 'pants', description: 'Pantalón baggy de corte amplio.', sortOrder: 21, stock: { 30: 0, 32: 1, 34: 1, 36: 1 } },
@@ -63,6 +65,7 @@ function migratePantsToNumericSizes(db) {
 }
 
 export function initRenjiCatalog(db) {
+  initRenjiSizeLabels(db);
   db.exec(`
     CREATE TABLE IF NOT EXISTS renji_catalog_products (
       establishment_id INTEGER NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL,
@@ -183,6 +186,7 @@ export function moveCatalogStock(db, establishmentId, productId, size, quantity,
 
 export function releaseRegistrationStock(db, registration, reason) {
   if (!registration.stock_reserved) return;
+  releaseSizeLabels(db, registration.establishment_id, 'registration', registration.id);
   let items = [];
   try {
     items = JSON.parse(registration.catalog_items_json || '[]');
