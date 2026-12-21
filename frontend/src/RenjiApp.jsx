@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { CheckCircle2, ChevronDown, Copy, Edit3, PackagePlus, Printer, Shirt, Trash2, Truck, WalletCards } from 'lucide-react';
-import { api, clearToken, downloadApiFile } from './api.js';
+import { api, clearToken } from './api.js';
+import RenjiReceiptPreview from './RenjiReceiptPreview.jsx';
 import './renji-catalog.css';
 
 const ECUADOR_TIMEZONE = 'America/Guayaquil';
@@ -124,6 +125,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
+  const [receiptPreview, setReceiptPreview] = useState(null);
   const publicLink = `${window.location.origin}/renji-registro`;
   const separationLink = `${window.location.origin}/renji-separar`;
   const storeLink = `${window.location.origin}/renji`;
@@ -736,7 +738,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                       <td>
                         <div className="renji-actions">
                           {registration.catalog_items?.length <= 1 && <button onClick={() => { setEditingRegistrationId(registration.id); setEditingOrderId(null); setOrderForm(formFromRecord(registration)); setSalePanelOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Edit3 size={15} />Editar</button>}
-                          {registration.has_payment_receipt && <button onClick={() => downloadApiFile(scoped(`/renji/registrations/${registration.id}/payment-receipt`, establishmentId), registration.payment_receipt_name || `comprobante-renji-${registration.id}`)}><WalletCards size={15} />Comprobante</button>}
+                          {registration.has_payment_receipt && <button onClick={() => setReceiptPreview({ path: scoped(`/renji/registrations/${registration.id}/payment-receipt`, establishmentId), filename: registration.payment_receipt_name || `comprobante-renji-${registration.id}` })}><WalletCards size={15} />Comprobante</button>}
                           {registration.product_id && <button onClick={() => resendEmail(registration)}>Reenviar correo</button>}
                           <button onClick={() => confirmRegistration(registration)}><CheckCircle2 size={15} />Confirmar</button>
                           <button onClick={() => deleteRegistration(registration)}><Trash2 size={15} />Eliminar</button>
@@ -860,6 +862,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
         </>
       )}
 
+      {receiptPreview && <RenjiReceiptPreview {...receiptPreview} onClose={() => setReceiptPreview(null)} />}
       {guideOrders.length > 0 && (
         <section className="renji-print-root">
           <RenjiGuidesPrint orders={guideOrders} />

@@ -221,3 +221,22 @@
  .renji-quick-status button { font-size:12px; padding:10px 8px; }
 }
 .renji-private-label-note { display: block; padding: 10px 12px; border-left: 3px solid #d5a854; background: #d5a85418; color: inherit; font-weight: 600; }
+.renji-proof-dialog { width: min(960px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); padding: 0; border: 0; border-radius: 16px; background: #fff; color: #20251d; box-shadow: 0 24px 90px #0006; }
+.renji-proof-dialog::backdrop { background: #10150fd9; }
+.renji-proof-shell { display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
+.renji-proof-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px 20px; border-bottom: 1px solid #e4e7df; }
+.renji-proof-header > div { min-width: 0; }
+.renji-proof-header h2 { margin: 0; font-size: 20px; }
+.renji-proof-header p { margin: 4px 0 0; font-size: 13px; overflow-wrap: anywhere; color: #61695b; }
+.renji-proof-header button { display: grid; place-items: center; width: 44px; height: 44px; flex-shrink: 0; border: 0; border-radius: 50%; background: #f1f3ed; cursor: pointer; }
+.renji-proof-content { min-height: 180px; overflow: auto; background: #e9ece6; padding: 16px; text-align: center; }
+.renji-proof-content > img { display: block; width: auto; max-width: 100%; height: auto; margin: auto; }
+.renji-proof-content > object { display: block; width: 100%; height: 65dvh; border: 0; }
+.renji-proof-message { display: grid; justify-items: center; align-content: center; min-height: 180px; padding: 20px; }
+.renji-proof-footer { display: flex; justify-content: flex-end; gap: 12px; padding: 14px 20px; border-top: 1px solid #e4e7df; flex-shrink: 0; }
+.renji-proof-footer button, .renji-proof-footer a, .renji-proof-message button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 10px 18px; border: 1px solid #cdd4c4; border-radius: 10px; background: #fff; color: #20251d; font: inherit; font-weight: 700; cursor: pointer; text-decoration: none; }
+.renji-proof-footer a { background: #eed05b; border-color: #eed05b; }
+.renji-proof-footer button:disabled { opacity: .5; cursor: wait; }
+.renji-proof-dialog :focus-visible { outline: 3px solid #697b28; outline-offset: 2px; }
+@media (max-width: 600px) { .renji-proof-header, .renji-proof-footer { padding: 12px; } .renji-proof-content { padding: 8px; } .renji-proof-footer > * { flex: 1; } }
+@media print { .renji-proof-dialog { display: none; } }
