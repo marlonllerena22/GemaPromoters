@@ -23,6 +23,7 @@ import { registerAuthRecoveryRoutes, verifyRecoveryPassword } from './auth-recov
 import { registerContentStudioRoutes } from './content-studio-routes.js';
 import { registerContentStudioLegalRoutes } from './content-studio-legal.js';
 import { registerFinanceRoutes } from './finance-routes.js';
+import { startMemoryMonitor } from './memory-monitor.js';
 import { backupBeforeFinanceBootstrap } from './finance-bootstrap-backup.js';
 import { findContentStudioSellerForLogin, findContentStudioUserForLogin } from './content-studio-db.js';
 
@@ -3159,4 +3160,5 @@ app.get('*', (req, res, next) => {
 
 app.listen(port, process.env.HOST || '0.0.0.0', () => {
   console.log(`GemaPromoters API lista en http://localhost:${port}`);
+  startMemoryMonitor();
 });

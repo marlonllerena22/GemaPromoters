@@ -276,7 +276,7 @@ function formatRegistration(row) {
   const { payment_receipt_data: _receiptData, ...safeRow } = row;
   return {
     ...safeRow,
-    has_payment_receipt: Boolean(_receiptData),
+    has_payment_receipt: Boolean(row.has_payment_receipt ?? _receiptData),
     catalog_items: parseJsonArray(row.catalog_items_json),
     hoodie_size: hoodieSize,
     pants_size: pantsSize,
@@ -467,9 +467,15 @@ function getRenjiOverview(db, establishmentId) {
       ...launchForRecord(row, catalogById),
       size_edited: Number(row.size_edited || 0) || historicallyEditedSizeIds.has(Number(row.id)) ? 1 : 0
     }));
+  // Do not materialize every base64 receipt in Node just to display the list.
+  // The authenticated receipt endpoint loads only the document being opened.
+  const registrationColumns = db.pragma('table_info(renji_registrations)')
+    .filter(column => column.name !== 'payment_receipt_data')
+    .map(column => `"${column.name.replaceAll('"', '""')}"`).join(', ');
   const registrations = db
     .prepare(
-      `SELECT *
+      `SELECT ${registrationColumns},
+              (payment_receipt_data IS NOT NULL AND payment_receipt_data <> '') AS has_payment_receipt
        FROM renji_registrations
        WHERE establishment_id = ? AND status = 'pending'
        ORDER BY created_at DESC, id DESC`
