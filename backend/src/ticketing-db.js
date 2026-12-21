@@ -1,4 +1,5 @@
 import { initTicketingTrackingDb } from './ticketing-tracking.js';
+import { initTicketDistributionDb } from './ticketing-distribution.js';
 
 function addColumnIfMissing(db, table, column, definition) {
   const columns = db.prepare(`PRAGMA table_info(${table})`).all();
@@ -576,5 +577,6 @@ export function initTicketingDb(db) {
       .run('/protickets/deuna-mago.png', establishment.id, 'las-leyendas-de-mago-de-oz-imbabura');
   }
   initTicketingTrackingDb(db);
+  initTicketDistributionDb(db);
   return establishment;
 }

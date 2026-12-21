@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
 import QRCode from 'qrcode';
 import {registerTicketDownloadRoutes} from './ticketing-downloads.js';
+import { registerTicketDistributionRoutes } from './ticketing-distribution.js';
 import { createToken, requireAuth } from './auth.js';
 import { transferSettings, transferInstructions, buildTicketSalesReport } from './ticketing-finance.js';
 import { registerTicketingPromotionRoutes } from './ticketing-promotions.js';
@@ -81,6 +82,7 @@ function hashResetToken(token) {
 }
 
 function ticketingRoleForScope(scope) {
+  if (scope === 'distribution') return 'ticket_distribution';
   if (scope === 'transfers') return 'ticket_transfer_reviewer';
   if (scope === 'sales') return 'ticket_sales_viewer';
   return 'ticket_validator';
@@ -270,6 +272,7 @@ export function registerTicketingRoutes(app, db) {
     publicAppUrl
   });
   registerTicketDownloadRoutes(app,db,{requireTicketAdmin,publicAppUrl});
+  registerTicketDistributionRoutes(app, db, { requireTicketAdmin });
 
   function requireTicketValidationAccess(req, res, next) {
     requireAuth(req, res, () => {
@@ -1446,7 +1449,7 @@ export function registerTicketingRoutes(app, db) {
        WHERE types.id = ? AND events.establishment_id = ?`
     ).get(req.params.id, req.ticketEstablishment.id);
     if (!current) return res.status(404).json({ message: 'Localidad no encontrada' });
-    if (Number(current.sold || 0) > 0) {
+    if (Number(current.sold || 0) > 0 || db.prepare('SELECT 1 FROM ticketing_deliveries WHERE ticket_type_id=? LIMIT 1').get(current.id)) {
       db.prepare("UPDATE ticketing_ticket_types SET status = 'inactive' WHERE id = ?").run(current.id);
       return res.json({ ok: true, deactivated: true });
     }
@@ -1805,7 +1808,7 @@ export function registerTicketingRoutes(app, db) {
         `INSERT INTO ticketing_validators
          (establishment_id, name, username, password_hash, status, access_scope)
          VALUES (?, ?, ?, ?, 'active', ?)`
-      ).run(req.ticketEstablishment.id, name, username, hashPassword(password), req.body.access_scope === 'transfers' ? 'transfers' : 'qr');
+      ).run(req.ticketEstablishment.id, name, username, hashPassword(password), ['transfers', 'distribution'].includes(req.body.access_scope) ? req.body.access_scope : 'qr');
       return res.status(201).json(db.prepare(
         `SELECT id, name, username, status, access_scope, created_at, updated_at
          FROM ticketing_validators WHERE id = ?`
@@ -1844,7 +1847,7 @@ export function registerTicketingRoutes(app, db) {
         username,
         password ? hashPassword(password) : current.password_hash,
         status,
-        ['qr', 'transfers'].includes(req.body.access_scope) ? req.body.access_scope : current.access_scope,
+        ['qr', 'transfers', 'distribution'].includes(req.body.access_scope) ? req.body.access_scope : current.access_scope,
         current.id,
         req.ticketEstablishment.id
       );

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { BrowserQRCodeReader } from '@zxing/browser';
 import {
   ArrowLeft,
@@ -46,6 +46,7 @@ import {
 import { API_URL, api, getToken, setToken, setUser } from './api.js';
 import { JoseAndreaSalesViewer, TransferDetails, TransfersAdmin, PaymentSettings, TicketSalesReport } from './TicketingPayments.jsx';
 import ProTicketsPromotions from './ProTicketsPromotions.jsx';
+const TicketDistribution = lazy(() => import('./TicketDistribution.jsx'));
 import { loadTicketingTracking, ticketingAttribution, trackPaidOrder, trackTicketingEvent } from './ticketing-tracking.js';
 import './protickets.css';
 import './protickets-public.css';
@@ -1511,7 +1512,7 @@ export default function ProTicketsApp({ embedded = false, onLogout, user }) {
 
   const nav = restrictedTransfers ? [['transfers', 'Transferencias', CreditCard]] : restrictedValidator
     ? [['validate', 'Validar QR', QrCode]]
-    : [['dashboard', 'Resumen', LayoutDashboard], ['events', 'Eventos', CalendarDays], ['orders', 'Pedidos', ShoppingBag], ['promotions', 'Promociones', Mail], ['transfers', 'Transferencias', CreditCard], ['salesReport', 'Reporte de ventas', BarChart3], ['paymentSettings', 'Configuracion de pagos', Settings], ['banners', 'Banners', ImageIcon], ['validate', 'Validar QR', QrCode]];
+    : [['dashboard', 'Resumen', LayoutDashboard], ['events', 'Eventos', CalendarDays], ['orders', 'Pedidos', ShoppingBag], ['distribution', 'Puntos de venta', MapPin], ['promotions', 'Promociones', Mail], ['transfers', 'Transferencias', CreditCard], ['salesReport', 'Reporte de ventas', BarChart3], ['paymentSettings', 'Configuracion de pagos', Settings], ['banners', 'Banners', ImageIcon], ['validate', 'Validar QR', QrCode]];
   const content = (
     <div className="pta-workspace">
       <header className="pta-topbar"><div><p>PROTICKETS</p><h1>{nav.find(([key]) => key === view)?.[1]}</h1></div><div>{notice && <span className="pta-notice">{notice}</span>}<a className="pta-secondary" href="/tickets" target="_blank" rel="noreferrer"><Eye /> Ver pagina publica</a>{view === 'events' && !showEventEditor && <button className="pta-primary" onClick={newEvent}><Plus /> Nuevo evento</button>}<button className="pta-mobile-menu" onClick={() => setMenuOpen((value) => !value)}><Menu /></button></div></header>
@@ -1522,6 +1523,7 @@ export default function ProTicketsApp({ embedded = false, onLogout, user }) {
         {view === 'promotions' && <ProTicketsPromotions api={ticketingApi} events={data.events} />}
         {view === 'transfers' && <TransfersAdmin api={ticketingApi} restricted={restrictedTransfers} />}
         {view === 'salesReport' && <TicketSalesReport api={ticketingApi} />}
+        {view === 'distribution' && <Suspense fallback={<p>Cargando puntos de venta…</p>}><TicketDistribution user={user} embedded /></Suspense>}
         {view === 'paymentSettings' && <PaymentSettings api={ticketingApi} />}
         {view === 'banners' && <BannersAdmin banners={data.banners} onRefresh={load} />}
         {view === 'validate' && <ValidatorAdmin restricted={restrictedValidator} />}

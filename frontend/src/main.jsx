@@ -46,6 +46,8 @@ const ContentStudioPrivacy = lazy(() => import('./ContentStudioLegal.jsx').then(
 const ContentStudioTerms = lazy(() => import('./ContentStudioLegal.jsx').then((module) => ({ default: module.ContentStudioTerms })));
 const ContentStudioDataDeletion = lazy(() => import('./ContentStudioLegal.jsx').then((module) => ({ default: module.ContentStudioDataDeletion })));
 const OfflineTicketScanner = lazy(() => import('./OfflineTicketScanner.jsx'));
+const TicketDistribution = lazy(() => import('./TicketDistribution.jsx'));
+const TicketDistributionAccess = lazy(() => import('./TicketDistribution.jsx').then(module => ({default:module.TicketDistributionAccess})));
 import './styles.css';
 
 const emptyPromoter = {
@@ -898,6 +900,14 @@ function App() {
       saveToken(null);
       saveUser(null);
     }} />;
+  }
+
+  if (publicPathname === '/puntos-venta' || user?.role === 'ticket_distribution') {
+    if (!token) return <Suspense fallback={<p>Cargando…</p>}><TicketDistributionAccess onAuthenticated={(nextToken,nextUser)=>{saveToken(nextToken);saveUser(nextUser);}}/></Suspense>;
+    const allowed = user?.role === 'ticket_distribution' || user?.role === 'supreme' ||
+      (user?.role === 'admin' && user?.establishment_module_type === 'ticketing');
+    if (!allowed) return <main className="login-shell"><section className="login-panel"><p>Esta cuenta no tiene acceso a puntos de venta.</p><button className="primary-button" onClick={()=>{clearToken();saveToken(null);saveUser(null);}}>Usar otra cuenta</button></section></main>;
+    return <Suspense fallback={<p>Cargando puntos de venta…</p>}><TicketDistribution user={user} onLogout={()=>{clearToken();saveToken(null);saveUser(null);}}/></Suspense>;
   }
 
   if (window.location.pathname === '/tickets' || window.location.pathname.startsWith('/tickets/')) {
