@@ -902,7 +902,7 @@ function App() {
     }} />;
   }
 
-  if (publicPathname === '/puntos-venta' || user?.role === 'ticket_distribution') {
+  if (publicPathname === '/puntos-venta' || (publicPathname === '/' && user?.role === 'ticket_distribution')) {
     if (!token) return <Suspense fallback={<p>Cargando…</p>}><TicketDistributionAccess onAuthenticated={(nextToken,nextUser)=>{saveToken(nextToken);saveUser(nextUser);}}/></Suspense>;
     const allowed = user?.role === 'ticket_distribution' || user?.role === 'supreme' ||
       (user?.role === 'admin' && user?.establishment_module_type === 'ticketing');
@@ -949,7 +949,7 @@ function App() {
     return <RenjiPublicRegistration mode="separation" />;
   }
 
-  if (publicPathname === '/renji/itadori' || publicPathname === '/renji-separar-itadori') {
+  if (publicPathname === '/itadori' || publicPathname === '/renji/itadori' || publicPathname === '/renji-separar-itadori') {
     return <RenjiPublicRegistration mode="itadori-separation" />;
   }
 

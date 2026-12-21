@@ -4,7 +4,7 @@ Ruta: `/puntos-venta`. El administrador también encuentra **Puntos de venta** e
 
 ## Uso
 
-1. Entrar con una cuenta de alcance `distribution`.
+1. Entrar con una cuenta de alcance `distribution`. La pantalla Inicio permite ir a Ticketmas (pedir/recibir), registrar entregas o consultar ventas, con selección visual de evento.
 2. Pulsar **Registrar entrega** y escoger evento, punto, localidad, cantidad, valor unitario y fecha.
 3. Abrir una entrega para registrar cantidades adicionales vendidas o devueltas.
 4. Consultar **Ventas**, filtrar por evento/local o descargar las entregas visibles como CSV compatible con Excel.
@@ -33,12 +33,12 @@ Validación: `node --test backend/test/ticketing-distribution.test.js backend/te
 
 ## Planificación y recepción de entradas físicas
 
-La pestaña **Ticketmas** permite elegir un evento actual, definir el total físico por localidad y registrar solicitudes parciales. No se envían mensajes ni pedidos automáticamente a Ticketmas. Los totales físicos son independientes del stock en línea y no se precargan con cantidades inventadas.
+La pestaña **Ticketmas** permite elegir un evento actual, definir opcionalmente el total físico por localidad y registrar solicitudes parciales. Sin total previsto se pueden registrar solicitudes, recepciones y entregas; el total puede añadirse después. No se envían mensajes ni pedidos automáticamente a Ticketmas. Los totales físicos son independientes del stock en línea y no se precargan con cantidades inventadas.
 
 - Flujo: total previsto → solicitado → recibido → enviado a locales.
 - Cada solicitud tiene fecha, cantidad, nota y recepción acumulada editable. Una recepción parcial mantiene el resto pendiente.
 - Disponible en manos = recibido − entregas activas + devoluciones activas. Si faltan recepciones históricas se avisa; no se convierte un saldo negativo en stock disponible.
-- Los totales previstos no pueden bajar de lo solicitado o de lo distribuido neto. Las solicitudes no pueden superar el total previsto.
+- Los totales previstos no pueden bajar de lo solicitado o de lo distribuido neto. Si hay un total previsto, las solicitudes no pueden superarlo. Sin total definido no se aplica ese límite; cada solicitud mantiene el límite de 100000 entradas.
 - Ediciones de planes y recepciones usan versión para evitar sobrescribir cambios simultáneos. Nuevas solicitudes usan clave de idempotencia. Correcciones y anulaciones conservan auditoría.
 - Numeración opcional desplegable en recepciones y entregas: uno o más tramos, ceros iniciales conservados y cantidad exacta validada. La validación evita solapamientos dentro del registro; no certifica que la numeración sea única entre todas las solicitudes o locales. No genera QR ni cambia los escaneos.
 - Color físico editable por localidad/evento, visible en el catálogo del módulo, solicitudes y entregas. No modifica el diseño de boletos online ni los colores del escáner.

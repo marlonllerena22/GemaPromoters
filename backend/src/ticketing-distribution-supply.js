@@ -96,9 +96,8 @@ export function registerDistributionSupplyRoutes(app,db,{access,wrap,currentEven
       if(old){if(old.ticket_type_id!==type.id)fail(409,'Identificador ya utilizado');return {replay:true,batch:old};}
       if(!positiveInt(b.quantity)||!dateValid(clean(b.requested_on,10)))fail(400,'Revisa la cantidad y la fecha de solicitud');
       const plan=db.prepare('SELECT quantity FROM ticketing_physical_plans WHERE ticket_type_id=?').get(type.id);
-      if(!plan)fail(409,'Primero define el total previsto de esta localidad');
       const c=counts(type.id);
-      if(c.requested+Number(b.quantity)>plan.quantity)fail(409,`Quedan ${Math.max(0,plan.quantity-c.requested)} entradas por solicitar. Puedes ajustar el total previsto.`);
+      if(plan&&c.requested+Number(b.quantity)>plan.quantity)fail(409,`Quedan ${Math.max(0,plan.quantity-c.requested)} entradas por solicitar. Puedes ajustar el total previsto.`);
       const row=db.prepare(`INSERT INTO ticketing_supply_batches(ticket_type_id,quantity,requested_on,note,created_by,created_at,request_key) VALUES(?,?,?,?,?,?,?)`).run(type.id,Number(b.quantity),b.requested_on,clean(b.note,500),identity(req),new Date().toISOString(),b.request_key);
       const batch=db.prepare('SELECT * FROM ticketing_supply_batches WHERE id=?').get(row.lastInsertRowid);
       audit(type.id,batch.id,'request',null,batch,'',req);

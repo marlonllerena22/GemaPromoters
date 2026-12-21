@@ -159,7 +159,6 @@ test('physical totals, staged requests and partial receipts reconcile independen
   const f=await fixture(t),send=(path,body)=>f.call(`/distribution${path}`,{token:f.token,method:'POST',body});
   const plan=quantity=>send('/plans',{items:[{ticket_type_id:f.type.id,quantity,version:0}]});
   const batch=quantity=>({ticket_type_id:f.type.id,quantity,requested_on:'2026-12-21',request_key:crypto.randomUUID()});
-  assert.equal((await send('/supply/batches',batch(100))).status,409);
   assert.equal((await plan(500)).status,200);
   assert.equal((await plan(600)).status,409); // stale edit
   const b=batch(100),first=await send('/supply/batches',b);
@@ -179,6 +178,24 @@ test('physical totals, staged requests and partial receipts reconcile independen
   assert.equal(f.db.prepare('SELECT COUNT(*) n FROM ticketing_orders').get().n,0);
   assert.equal((await send('/plans',{items:[{ticket_type_id:f.type.id,quantity:299,version:1}]})).status,409);
   assert.equal((await f.call(`/admin/ticket-types/${f.type.id}`,{method:'DELETE'})).body.deactivated,true);
+});
+
+test('requests, partial receipts and deliveries work without a planned total, which can be defined later',async t=>{
+  const f=await fixture(t),send=(path,body)=>f.call(`/distribution${path}`,{token:f.token,method:'POST',body});
+  const body={ticket_type_id:f.type.id,quantity:100,requested_on:'2026-12-21',request_key:crypto.randomUUID()};
+  const first=await send('/supply/batches',body);assert.equal(first.status,201);
+  assert.equal((await send('/supply/batches',body)).body.id,first.body.id);
+  assert.equal((await send('/supply/batches',{...body,quantity:50,request_key:crypto.randomUUID()})).status,201);
+  assert.equal((await send(`/supply/batches/${first.body.id}`,{received:60,version:1,serial_ranges:[{from:'0001',to:'0060'}]})).status,200);
+  const delivered=await f.create(f.delivery({quantity:40,serial_ranges:[{from:'0001',to:'0040'}]}));assert.equal(delivered.status,201);
+  const row=(await f.call('/distribution/supply',{token:f.token})).body.rows.find(r=>r.id===f.type.id);
+  assert.equal(row.planned,null);assert.equal(row.to_request,null);assert.equal(row.requested,150);
+  assert.equal(row.received,60);assert.equal(row.pending_receipt,90);assert.equal(row.delivered,40);assert.equal(row.in_hand,20);
+  assert.equal(f.db.prepare('SELECT COUNT(*) n FROM ticketing_physical_plans').get().n,0);
+  assert.equal((await send('/plans',{items:[{ticket_type_id:f.type.id,quantity:149,version:0}]})).status,409);
+  assert.equal((await send('/plans',{items:[{ticket_type_id:f.type.id,quantity:200,version:0}]})).status,200);
+  assert.equal((await send('/supply/batches',{...body,quantity:51,request_key:crypto.randomUUID()})).status,409);
+  assert.equal((await send('/supply/batches',{...body,quantity:50,request_key:crypto.randomUUID()})).status,201);
 });
 
 test('supply corrections are bounded, versioned, audited and scoped to the authorized business',async t=>{
