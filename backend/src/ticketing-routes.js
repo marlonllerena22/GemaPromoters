@@ -1449,7 +1449,10 @@ export function registerTicketingRoutes(app, db) {
        WHERE types.id = ? AND events.establishment_id = ?`
     ).get(req.params.id, req.ticketEstablishment.id);
     if (!current) return res.status(404).json({ message: 'Localidad no encontrada' });
-    if (Number(current.sold || 0) > 0 || db.prepare('SELECT 1 FROM ticketing_deliveries WHERE ticket_type_id=? LIMIT 1').get(current.id)) {
+    if (Number(current.sold || 0) > 0 || db.prepare('SELECT 1 FROM ticketing_deliveries WHERE ticket_type_id=? LIMIT 1').get(current.id)
+      || db.prepare('SELECT 1 FROM ticketing_physical_plans WHERE ticket_type_id=?').get(current.id)
+      || db.prepare('SELECT 1 FROM ticketing_physical_colors WHERE ticket_type_id=?').get(current.id)
+      || db.prepare('SELECT 1 FROM ticketing_supply_batches WHERE ticket_type_id=? LIMIT 1').get(current.id)) {
       db.prepare("UPDATE ticketing_ticket_types SET status = 'inactive' WHERE id = ?").run(current.id);
       return res.json({ ok: true, deactivated: true });
     }
