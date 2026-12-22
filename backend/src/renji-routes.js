@@ -257,6 +257,7 @@ function formatOrder(row) {
   const productionItems = parseJsonArray(row.production_items_json);
   return {
     ...row,
+    has_payment_receipt: Boolean(row.has_payment_receipt),
     customer_email: row.customer_email || '',
     hoodie_size: hoodieSize,
     pants_size: pantsSize,
@@ -455,10 +456,18 @@ function getRenjiOverview(db, establishmentId) {
 
   const orders = db
     .prepare(
-      `SELECT *
-       FROM renji_orders
-       WHERE establishment_id = ?
-       ORDER BY created_at DESC, id DESC`
+      `SELECT o.*, r.id AS payment_receipt_registration_id,
+              r.payment_receipt_name, (r.id IS NOT NULL) AS has_payment_receipt
+       FROM renji_orders o
+       LEFT JOIN renji_registrations r ON r.id = (
+         SELECT rr.id FROM renji_registrations rr
+         WHERE rr.order_id = o.id AND rr.establishment_id = o.establishment_id
+           AND rr.status = 'confirmed'
+           AND rr.payment_receipt_data IS NOT NULL AND rr.payment_receipt_data <> ''
+         ORDER BY rr.id DESC LIMIT 1
+       )
+       WHERE o.establishment_id = ?
+       ORDER BY o.created_at DESC, o.id DESC`
     )
     .all(establishmentId)
     .map((row) => ({

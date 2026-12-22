@@ -783,6 +783,7 @@ function RenjiApp({ user, establishmentId: forcedEstablishmentId, embedded = fal
                         )}
                       </div>
               <div className="renji-actions">
+                          {order.has_payment_receipt && order.payment_receipt_registration_id && <button onClick={() => setReceiptPreview({ path: scoped(`/renji/registrations/${order.payment_receipt_registration_id}/payment-receipt`, establishmentId), filename: order.payment_receipt_name || `comprobante-${order.order_number}` })}><WalletCards size={15} />Ver comprobante</button>}
                           {(order.stock_items?.length || 0) + (order.production_items?.length || 0) <= 1 && <button onClick={() => { setEditingOrderId(order.id); setEditingRegistrationId(null); setOrderForm(formFromRecord(order)); setSalePanelOpen(true); window.scrollTo({ top: 0, behavior: 'smooth' }); }}><Edit3 size={15} />Editar</button>}
                           <button onClick={() => markPaid(order)} disabled={order.payment_status === 'paid'}><CheckCircle2 size={15} />Pagado</button>
                           {(order.production_status || 'ready') !== 'ready' && <button onClick={() => markProductionReady(order)}><CheckCircle2 size={15} />Listo</button>}

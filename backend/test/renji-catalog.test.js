@@ -237,5 +237,33 @@ test('RENJI photo catalog reserves exact variants, survives retries, and preserv
     assert.equal((await receiptResponse.arrayBuffer()).byteLength, 200);
     assert.equal((await request(`/registrations/${saved.body.registration_id}`, 'DELETE')).status, 200);
     assert.equal(stock('hoodie-itadori', 'S'), 3);
+
+    const next = await request('/public-separations', 'POST', {
+      ...body, request_key: randomUUID(), payment_receipt_data: proof,
+      payment_receipt_name: 'abono-itadori.jpg', payment_receipt_mime: 'image/jpeg'
+    });
+    assert.equal(next.status, 201);
+    const confirmed = await request(`/registrations/${next.body.registration_id}/confirm`, 'POST');
+    assert.equal(confirmed.status, 200);
+    const orderId = registration(next.body.registration_id).order_id;
+    const order = confirmed.body.orders.find((row) => row.id === orderId);
+    assert.equal(order.has_payment_receipt, true);
+    assert.equal(order.payment_receipt_registration_id, next.body.registration_id);
+    assert.equal(order.payment_receipt_name, 'abono-itadori.jpg');
+    assert.equal(order.payment_receipt_data, undefined);
+    assert.ok(!JSON.stringify(confirmed.body).includes(proof), 'overview must not load receipt payloads');
+    assert.equal(stock('hoodie-itadori', 'S'), 2, 'confirmation must not reserve twice');
+    const reloaded = await request('/overview');
+    assert.equal(reloaded.body.orders.filter((row) => row.id === orderId).length, 1);
+    assert.equal(reloaded.body.orders.find((row) => row.id === orderId).has_payment_receipt, true);
+    assert.ok(reloaded.body.orders.some((row) => !row.has_payment_receipt), 'orders without receipts remain visible');
+    const path = `/registrations/${next.body.registration_id}/payment-receipt`;
+    const confirmedReceipt = await fetch(base + path, { headers: { Authorization: `Bearer ${token}` } });
+    assert.equal(confirmedReceipt.status, 200);
+    assert.deepEqual(Buffer.from(await confirmedReceipt.arrayBuffer()), Buffer.alloc(200, 1));
+    assert.equal(confirmedReceipt.headers.get('cache-control'), 'private, no-store');
+    assert.equal((await fetch(base + path)).status, 401);
+    const otherBusinessToken = createToken({ role: 'admin', establishmentId: business.id + 10000 });
+    assert.notEqual((await request(path, 'GET', undefined, otherBusinessToken)).status, 200);
   });
 });
