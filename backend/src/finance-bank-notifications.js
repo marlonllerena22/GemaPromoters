@@ -74,7 +74,10 @@ export function parseBankNotification(
   policy,
   registry = { accounts: [] }
 ) {
-  const body = `${event.title || ""}\n${event.text || ""}`.slice(0, 6000),
+  // Replay passes the stored body as text, without a title. Do not prepend a
+  // newline on every replay: it grows the evidence and makes prefix matching
+  // progressively expensive. Trim before applying the input size limit.
+  const body = [event.title, event.text].filter(Boolean).join('\n').trim().slice(0, 6000),
     plain = norm(body);
   if (sensitiveNotification(body)||isBankPromotion(event.title,event.text)) return null;
   const currencyMatches=[...body.matchAll(/(?:US\$|USD|\$)\s*([\d.,]+)/gi)];
@@ -219,6 +222,7 @@ export function autoConfirmNotificationReceipts(db) {
   return confirmed;
 }
 export function reprocessBankNotifications(db){
+  const started=performance.now();
   const registry=notificationRegistry(db);
   let upgraded=0,applied=0;
   for(const row of db.prepare("SELECT * FROM finance_notification_events WHERE state='review' AND archived_at IS NULL").all()){
@@ -227,6 +231,9 @@ export function reprocessBankNotifications(db){
     const policy=device&&JSON.parse(device.apps_json).find(a=>a.package_name===row.package_name);
     if(!policy)continue;
     const parsed=parseBankNotification({text:prior.body},policy,registry);if(!parsed)continue;
+    // A missing account can remain unresolved for weeks. Still check the latest
+    // registry, but do not rewrite unchanged encrypted evidence on every poll.
+    if(JSON.stringify(parsed)===JSON.stringify(prior))continue;
     db.prepare('UPDATE finance_notification_events SET encrypted=?,account_id=?,amount_cents=?,reference=?,reason=? WHERE id=?').run(encryptDocument(Buffer.from(JSON.stringify(parsed))),parsed.account_id,parsed.amount_cents?parsed.amount_cents*(parsed.direction==='outgoing'?-1:1):null,parsed.reference,parsed.reason,row.id);
     upgraded++;
   }
@@ -236,7 +243,8 @@ export function reprocessBankNotifications(db){
     if(db.prepare('SELECT state FROM finance_notification_events WHERE id=?').get(row.id).state!=='review')applied++;
   }
   repairReceiptAccounts(db);
-  if(upgraded||links.notifications||confirmed||applied)console.info('[finance] Phone notices automatically matched '+JSON.stringify({upgraded,linked:links.notifications,confirmed,applied}));
+  const duration_ms=Math.round(performance.now()-started);
+  if(upgraded||links.notifications||confirmed||applied||duration_ms>=1000)console.info('[finance] Phone notices automatically matched '+JSON.stringify({upgraded,linked:links.notifications,confirmed,applied,duration_ms}));
   return {upgraded,linked:links.notifications,confirmed,applied};
 }
 export function applyBankNotification(db, user, id, body = {}) {

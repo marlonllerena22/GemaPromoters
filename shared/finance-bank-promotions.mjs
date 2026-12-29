@@ -1,4 +1,6 @@
-const plain=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+// Old replayed notices may contain thousands of leading blank lines. Normalize
+// whitespace before matching, while preserving line/sentence boundaries.
+const plain=value=>String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/[^\S\n]+/g,' ').replace(/\n(?: *\n)+/g,'\n').trim();
 
 export function isBankPromotion(title,text=''){
   const subject=plain(title),body=plain(text),all=subject+'\n'+body;

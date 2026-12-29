@@ -19,7 +19,7 @@ import {linkRecordedBankEvidence} from '../src/finance-evidence-links.js';
 import {isBankPromotion} from '../../shared/finance-bank-promotions.mjs';
 import {archiveBankNotice,archiveBankPromotions} from '../src/finance-bank-inbox.js';
 import {parseBankMail,mailDrafts} from '../src/finance-gmail.js';
-import {encryptDocument} from '../src/finance-ai.js';
+import {encryptDocument,decryptDocument} from '../src/finance-ai.js';
 import {receiptAccounts} from '../src/finance-receipts.js';
 import {acceptsBankNotification,soleDeunaAccount} from '../../shared/finance-notification-accounts.mjs';
 
@@ -32,6 +32,21 @@ test('bank wording recognizes received and sent payments with or without currenc
 test('localized notification amounts keep thousand separators and cents correct',()=>{
   const policy={bank:'Deuna',account_id:1};
   for(const [text,cents] of [['Recibiste $1.500,25',150025],['Recibiste USD 1,500.25',150025],['Recibiste $1,500',150000],['Pagaste $25,00.',2500]])assert.equal(parseBankNotification({text},policy).amount_cents,cents);
+});
+
+test('replaying a notice preserves its body and normalizes legacy whitespace quickly',()=>{
+  const text='Pichincha\nRecibiste $50.00\nAna Maria Perez te pagó $50.00';
+  let parsed=parseBankNotification({text},{bank:'Pichincha'});
+  for(let i=0;i<100;i++){
+    parsed=parseBankNotification({text:parsed.body},{bank:'Pichincha'});
+    assert.equal(parsed.body,text);
+    assert.equal(parsed.amount_cents,5000);
+  }
+  const started=performance.now();
+  assert.equal(isBankPromotion('', '\n'.repeat(600)+text),false);
+  assert.equal(parseBankNotification({text:'\n'.repeat(6000)+text},{bank:'Pichincha'}).body,text);
+  assert.ok(performance.now()-started<1000,'legacy whitespace must not block the event loop');
+  assert.equal(isBankPromotion('', '\n'.repeat(600)+'Recibiste una oferta de $50'),true);
 });
 const owner = {
   role: "owner",
@@ -96,6 +111,24 @@ function fixture(t, { automatic = false } = {}) {
     );
   return { db, account, device, event, balance };
 }
+
+test('unresolved replay repairs old whitespace once without rewriting unchanged evidence',t=>{
+  const f=fixture(t);
+  f.device.apps_json=JSON.stringify([{package_name:'app.test.deuna',bank:'Pichincha',account_id:null}]);
+  f.db.prepare('UPDATE finance_notification_devices SET apps_json=? WHERE id=?').run(f.device.apps_json,f.device.id);
+  ingestBankNotifications(f.db,f.device,[f.event({title:'Pichincha',text:'Recibiste $50.00 de Ana Maria Perez'})]);
+  const row=f.db.prepare('SELECT * FROM finance_notification_events').get();
+  const prior=JSON.parse(decryptDocument(row.encrypted).toString());
+  prior.body='\n'.repeat(600)+prior.body;
+  f.db.prepare('UPDATE finance_notification_events SET encrypted=? WHERE id=?').run(encryptDocument(Buffer.from(JSON.stringify(prior))),row.id);
+  assert.equal(reprocessBankNotifications(f.db).upgraded,1);
+  const repaired=f.db.prepare('SELECT * FROM finance_notification_events').get();
+  assert.equal(JSON.parse(decryptDocument(repaired.encrypted).toString()).body,prior.body.trim());
+  assert.equal(reprocessBankNotifications(f.db).upgraded,0);
+  assert.deepEqual(f.db.prepare('SELECT encrypted FROM finance_notification_events').get().encrypted,repaired.encrypted);
+  assert.equal(f.db.prepare('SELECT count(*) n FROM finance_bank_transactions').get().n,0);
+  assert.equal(f.balance(),10000);
+});
 test("automatic confirmation keeps encrypted storage, owner-only overrides and one posting on repeat delivery", (t) => {
   const f = fixture(t),
     event = f.event();
